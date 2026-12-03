@@ -1,0 +1,204 @@
+{
+  "VoiceAutoStopMinutes": 5,
+  "Version": 1,
+  "Language": "system",
+  "LaunchAtStartup": false,
+  "MinimizeToTrayOnClose": true,
+  "ReceiveUpdateNotifications": true,
+  "DiagnosticLoggingEnabled": true,
+  "HideAllActionFeedback": false,
+  "HideSuccessActionFeedback": true,
+  "HasCompletedOnboarding": false,
+  "HasSkippedOnboarding": true,
+  "InputTool": {
+    "Tool": "Custom",
+    "TriggerMode": "HoldToTalk",
+    "Shortcut": "LAlt",
+    "PreferredAudioInputDevice": "CABLE Output"
+  },
+  "Devices": [
+    {
+      "Id": "REPLACE_WITH_YOUR_DEVICE_ID",
+      "BluetoothAddress": "REPLACE_WITH_YOUR_DEVICE_ID",
+      "ContainerId": null,
+      "Name": "Chromecast Remote",
+      "ModelType": "GoogleG9N9N",
+      "Gain": 3.1622777,
+      "VoiceButtonMode": "HoldToTalk",
+      "Mappings": [
+        {
+          "Button": "Power",
+          "SingleClick": {
+            "Action": "DeleteBackward"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "Up",
+          "SingleClick": {
+            "Action": "ArrowUp"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "Left",
+          "SingleClick": {
+            "Action": "ArrowLeft"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "Ok",
+          "SingleClick": {
+            "Action": "ReturnKey"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "CommandReturn"
+          }
+        },
+        {
+          "Button": "Right",
+          "SingleClick": {
+            "Action": "ArrowRight"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "Down",
+          "SingleClick": {
+            "Action": "ArrowDown"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "Back",
+          "SingleClick": {
+            "Action": "Escape"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "Home",
+          "SingleClick": {
+            "Action": "OpenWorkBuddy"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "VolumeUp",
+          "SingleClick": {
+            "Action": "VolumeUp"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "VolumeDown",
+          "SingleClick": {
+            "Action": "VolumeDown"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick"
+          }
+        },
+        {
+          "Button": "Mute",
+          "SingleClick": {
+            "Action": "VolumeMute"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "YouTube",
+          "SingleClick": {
+            "Action": "PreviousTrack"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "Netflix",
+          "SingleClick": {
+            "Action": "NextTrack"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        },
+        {
+          "Button": "Input",
+          "SingleClick": {
+            "Action": "PlayPause"
+          },
+          "DoubleClick": {
+            "Action": "Disabled"
+          },
+          "LongPress": {
+            "Action": "Disabled"
+          }
+        }
+      ],
+      "ApplicationButtonProfiles": []
+    }
+  ],
+  "SelectedDeviceId": "REPLACE_WITH_YOUR_DEVICE_ID",
+  "AppIntegrations": {},
+  "CustomApplications": []
+}
