@@ -52,12 +52,14 @@ WorkBuddy 自带语音（长按 Alt 触发）识别 → 文字直接进对话框
 
 ### Step 1：前置——打开 Windows ETW 蓝牙诊断日志
 
-Windows 蓝牙需打开 ETW 日志，才能把 G9N9N 的 HID 报告翻译成按键。写入注册表并**完整重启一次 Windows**（不是注销）：
+Windows 蓝牙需打开 ETW 日志，才能把 G9N9N 的 HID 报告翻译成按键。写入注册表（**三项都要写全**）并**完整重启一次 Windows**（不是注销）：
 
 ```reg
 Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\BthPort\Parameters]
 "EtwLogSensitiveData"=dword:00000001
+"MaxEtwBytes"=dword:00000400
+"EtwDropLargeEvents"=dword:00000000
 ```
 
 重启后 Remote Buddy 日志应出现：

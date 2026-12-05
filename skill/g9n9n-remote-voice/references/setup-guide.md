@@ -21,11 +21,13 @@
 
 ### 1. ETW 注册表 + 重启（必须先做）
 
-管理员权限运行 `.reg` 文件：
+管理员权限运行 `.reg` 文件，**三项都要写全**（12-02 实测完整版，缺项可能按键解析不出来）：
 ```reg
 Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\BthPort\Parameters]
 "EtwLogSensitiveData"=dword:00000001
+"MaxEtwBytes"=dword:00000400
+"EtwDropLargeEvents"=dword:00000000
 ```
 **完整重启 Windows**（不是注销）。
 

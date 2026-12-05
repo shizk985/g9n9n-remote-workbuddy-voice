@@ -6,11 +6,11 @@
 
 ## 坑 1：MoteDeck 完全不兼容 REV 0110，别用
 
-**现象**：最早用 MoteDeck（GitHub 上另一款遥控器工具）配 G9N9N，按键完全不动，文本文件测试无反应。
+**现象**：最早用 MoteDeck 0.4.2（GitHub `HZDavy/MoteDeck`，GPL-3.0，未签名安装包）配 G9N9N，普通按键和语音键全都不动。状态文件显示 `state=connected`、`hid_tap_state=ready`，但按键事件 0 次。
 
-**根因**：MoteDeck issue #95 —— 它硬编码了 HID 句柄 `0x29`，而我们的设备是 `VID&0118D1 PID&9450 REV&0110`，句柄不匹配，配置改不了。
+**根因**：MoteDeck issue #95（2026-12-01 报告，open / Backlog）——`chromecast_device_windows.py` 里 `_VERIFIED_INPUT_HANDLES = {(0x18D1, 0x9450, 0x0110): 0x29}` 硬编码按键句柄。**实际固件（Renesas DA14531 第三方固件）的 HID 服务从 `0x3B` 才开始，`0x29` 落在语音服务区间**，所以普通按键收不到，语音控制通道也报 `unavailable`。注意：issue 作者自己报告语音键可用（layout/002b/002e），说明这套固件的字节布局不止一种变体，issue 作者那台能通不代表你的能通。
 
-**结论**：**直接放弃 MoteDeck，用 Remote Buddy**。MoteDeck 及其配套的 WinUHid 虚拟驱动已删除，别再装回来。
+**结论**：**直接放弃 MoteDeck，用 Remote Buddy**。MoteDeck 及其配套的 WinUHid 虚拟驱动已删除，别再装回来。替代选项：换小米遥控器 2（RC001-MS，官方固件句柄 0x29 匹配，约 30 元）可以救活 MoteDeck，但既然 Remote Buddy 方案已跑通，没必要。
 
 ---
 
@@ -132,3 +132,13 @@ HidDeviceReader started successfully
 "DoubleClick": { "Action": "CustomShortcut", "Shortcut": "LWin+Tab" }
 ```
 实测生效，日志 `Mapped custom shortcut: button=Home, shortcut='LWin+Tab', sent=True`。注意 Win 键是系统级热键，个别系统可能拦截，若无效再换方案。
+
+---
+
+## 坑 13：假成功——遥控器语音"通了"可能是键盘触发的
+
+**现象**：12-02 配 MoteDeck 时用户确认"语音可以了"，12-03 澄清其实是按键盘 `Ctrl+Win` 调出了微信输入法自带语音，与遥控器无关。日志佐证：`Chromecast voice control availability=unavailable` 全程未变、`voice_active` 始终 false、30 秒实时监控 0 次语音/按键信号。
+
+**教训**：验证遥控器语音是否真生效，**必须看 Remote Buddy 日志**（`availability=available`、`voice_active=true`、按键事件计数增长），不能凭"输入法弹窗出来了"想当然。
+
+**附赠备用方案**：遥控器链路彻底不通时，键盘 `Ctrl+Win` 唤起微信输入法语音输入（按住说话）是已验证可用的退路，麦克风选 CABLE Output 或系统默认均可，完全绕开遥控器和虚拟声卡链路。
