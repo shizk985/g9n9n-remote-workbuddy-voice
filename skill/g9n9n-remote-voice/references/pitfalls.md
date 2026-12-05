@@ -1,0 +1,134 @@
+# 踩坑记录（实测血泪史）
+
+每个坑都对应一次实际失败。配置前通读一遍，能省数小时返工。
+
+---
+
+## 坑 1：MoteDeck 完全不兼容 REV 0110，别用
+
+**现象**：最早用 MoteDeck（GitHub 上另一款遥控器工具）配 G9N9N，按键完全不动，文本文件测试无反应。
+
+**根因**：MoteDeck issue #95 —— 它硬编码了 HID 句柄 `0x29`，而我们的设备是 `VID&0118D1 PID&9450 REV&0110`，句柄不匹配，配置改不了。
+
+**结论**：**直接放弃 MoteDeck，用 Remote Buddy**。MoteDeck 及其配套的 WinUHid 虚拟驱动已删除，别再装回来。
+
+---
+
+## 坑 2：Remote Buddy"应用集成 + 微信输入法"链路走不通
+
+**现象**：同时按着 Ctrl+Win 再按遥控器语音键，能触发微信输入法语音；但单按语音键不行，而且在 WorkBuddy 对话框里没反应，语义全丢进剪贴板。
+
+**根因**：Remote Buddy 内置的 WorkBuddy 应用集成用 Windows UI Automation 自动聚焦输入框，但**只等 350ms**，而 WorkBuddy 界面扫描实际要 7~25 秒，每次都 `TimedOut`。这是代码写死的超时，配置无法调整，作者至今未修（项目 PR #46）。
+
+**结论**：**放弃应用集成和微信输入法**。改用目标软件自带语音：
+- WorkBuddy：长按 Alt 触发，它自己知道输入框在哪，文字直接进对话框。
+- Trae：Alt+V 触发。
+
+配置上把 `InputTool` 设为 `Custom` + `LAlt`，`AppIntegrations` 设空对象 `{}`。日志若仍见 `TimedOut` / 文字进剪贴板，说明还在用老链路。
+
+---
+
+## 坑 3：跳过 Remote Buddy 向导会清空设备列表
+
+**现象**：遥控器突然全部失灵，配置里 `Devices: []`。
+
+**根因**：在 Remote Buddy 里点了"跳过向导"，把设备数组清空了。
+
+**结论**：不要在 RB 里跳过向导。万一清了，把设备对象手工写回 `config.json` 的 `Devices` 数组（用 `config.example.json` 模板），并把 `SelectedDeviceId` 指向它。
+
+---
+
+## 坑 4：ETW 注册表没重启 = 按键全解析不出来
+
+**现象**：按键完全无反应，日志看不到 `hidRange` / `protocol=GoogleG9N9N`。
+
+**根因**：`EtwLogSensitiveData=1` 注册表写完后只注销或没重启。
+
+**结论**：必须**完整重启 Windows**（不是注销、不是重启软件）。重启后日志应有：
+```
+hidRange=0x001F..0x002B
+ETW bound ... protocol=GoogleG9N9N, hidVersion=0110
+HidDeviceReader started successfully
+```
+
+---
+
+## 坑 5：Windows 蓝牙占着 GATT 连接
+
+**现象**：Windows 里配对成功，但 Remote Buddy 连不上或收不到按键/音频。
+
+**结论**：Windows 蓝牙会占用 GATT 连接。先在 Windows 蓝牙设置里删掉设备，配对面，再从 Remote Buddy 里主动连一次。
+
+---
+
+## 坑 6：自动发送脚本"启动即死"（最折腾的一个）
+
+**现象**：脚本反复启动后立刻退出，`auto_send.log` 没有心跳，语音结束后不发送。
+
+**三个独立根因，都要注意**：
+
+1. **AI 工具会话启动的后台进程会被清理**：用 `Start-Process -Verb RunAs` 或工具会话拉起的进程，会随会话结束被系统回收，脚本"启动即死"。**必须由用户自己双击桌面脚本启动**，进程才能常驻。
+2. **UAC 提权弹窗**：启动脚本里若有 `-Verb RunAs`，双击会弹 UAC，提权后进程往往没留住。去掉提权，用普通权限启动即可（SendInput 普通权限就能进 WorkBuddy，UIPI 不拦截）。
+3. **单实例互斥量写法错误**：初版用 `ctypes.windll.kernel32` + `ctypes.get_last_error()`（未开 `use_last_error=True`），`GetLastError` 读不到真实值，单实例锁误判，导致新实例误以为已有实例而退出。修正为 `kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)`，互斥量名用 `Local\...` 命名空间（避免普通/提权进程间权限冲突）。
+
+**附带发现**：某些 Agent shell 环境同时注入 `HTTPS_PROXY` 和 `https_proxy`（大小写不同），PowerShell 5.1 的 `Start-Process` 克隆环境时会抛"已添加项。字典中的关键字"错误，连 `Get-ChildItem Env:` 都失败。这是工具侧问题，用户自己双击 cmd 不受影响。wmi `Win32_Process.Create` 也可能被安全策略拦。绕开办法：用 Python `subprocess.Popen` 启动。
+
+---
+
+## 坑 7：脚本启动瞬间误发多次 Enter
+
+**现象**：脚本一启动就连发 3 个空 Enter。
+
+**根因**：初版从日志文件开头读取历史行，把之前的语音结束事件重放了一遍。
+
+**结论**：启动时 `f.seek(0, os.SEEK_END)` 定位到文件末尾，只认新行。另外加时间戳去重（3 秒内只发一次）。
+
+---
+
+## 坑 8：多个脚本实例重复发送
+
+**现象**：一次语音发出多次 Enter（空回车无害但不干净）。
+
+**结论**：加系统级命名互斥量 `Local\WorkBuddyAutoSendVoice_v5` 单实例锁。双击启动时若已有实例，新实例自动退出（日志会写"已有 v5 实例在运行"）。
+
+---
+
+## 坑 9：回滚配置后旧进程内存锁状态
+
+**现象**：回滚 config.json 到旧版本后，语音仍发旧快捷键（如 Alt+V 而不是 LAlt），新进程启动报"already running"自动退出。
+
+**根因**：旧 Remote Buddy 是管理员权限进程，内存里锁着旧配置状态，托盘正常退出时还会把内存配置写回文件覆盖回滚。
+
+**结论**：回滚配置必须**强制结束旧进程**（任务管理器结束任务，不能托盘正常退出），再启动新的。强制结束后日志确认 `Shortcut='LAlt'` 才算回滚成功。
+
+---
+
+## 坑 10：Trae 延迟不能低于 2.2 秒
+
+**现象**：把 Trae 停止录音后的等待从 2.5s 缩到 1.8s，结果文字上屏了但不自动发送，用户得手动按 V 键。
+
+**根因**：Trae 转写比 WorkBuddy 慢，1.8s 时还没转写完，Enter 发早了（日志：15:49:36 停止录音→15:49:38 发 Enter，Trae 未就绪）。
+
+**结论**：`DELAY_TRAE` 保持 2.5s，不要低于 2.2s。WorkBuddy 的 `DELAY` 可以是 1.5s。
+
+---
+
+## 坑 11：语音键响应慢 2~3 秒（软件层面改不了）
+
+**现象**：按住语音键后要等 2~3 秒，语音框/标识才出现才能开始说话。
+
+**根因**：日志时间线 `ATVV packet AudioStart` → `WasapiAudioPlayer started playback to CABLE Input` 固定耗时 2.2~3.2 秒，之后才发 LAlt。延迟全在 Remote Buddy 内部蓝牙 ATVV 音频链路建立 + WASAPI 播放器初始化。
+
+**结论**：config.json 和源码里都没有可调参数，属于硬件蓝牙 + 虚拟声卡固有延迟，只能接受。别再花时间找开关了。
+
+---
+
+## 坑 12：快捷任务视图用 LWin+Tab 而非 Win+Tab
+
+**现象**：想用 Home 双击打开 Windows 任务视图（所有窗口平铺）。
+
+**结论**：Remote Buddy 的 `CustomShortcut` 动作，快捷键字符串格式是 `LWin+Tab`（不是 `Win+Tab`）。配置：
+```json
+"DoubleClick": { "Action": "CustomShortcut", "Shortcut": "LWin+Tab" }
+```
+实测生效，日志 `Mapped custom shortcut: button=Home, shortcut='LWin+Tab', sent=True`。注意 Win 键是系统级热键，个别系统可能拦截，若无效再换方案。

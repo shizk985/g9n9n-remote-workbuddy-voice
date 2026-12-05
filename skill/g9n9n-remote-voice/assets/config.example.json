@@ -1,0 +1,372 @@
+{
+  "VoiceAutoStopMinutes": 5,
+  "Version": 1,
+  "Language": "system",
+  "LaunchAtStartup": false,
+  "MinimizeToTrayOnClose": true,
+  "ReceiveUpdateNotifications": true,
+  "DiagnosticLoggingEnabled": true,
+  "HideAllActionFeedback": false,
+  "HideSuccessActionFeedback": true,
+  "HasCompletedOnboarding": false,
+  "HasSkippedOnboarding": true,
+  "InputTool": {
+    "Tool": "Custom",
+    "TriggerMode": "HoldToTalk",
+    "Shortcut": "LAlt",
+    "PreferredAudioInputDevice": "CABLE Output"
+  },
+  "Devices": [
+    {
+      "ApplicationButtonProfiles": [],
+      "Id": "REPLACE_WITH_YOUR_DEVICE_ID",
+      "BluetoothAddress": "REPLACE_WITH_YOUR_DEVICE_ID",
+      "ContainerId": null,
+      "Name": "Chromecast Remote",
+      "ModelType": "GoogleG9N9N",
+      "Gain": 3.1622777,
+      "VoiceButtonMode": "HoldToTalk",
+      "Mappings": [
+        {
+          "Button": "Power",
+          "SingleClick": {
+            "Action": "OpenWorkBuddy",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Up",
+          "SingleClick": {
+            "Action": "ArrowUp",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Left",
+          "SingleClick": {
+            "Action": "ArrowLeft",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Ok",
+          "SingleClick": {
+            "Action": "ReturnKey",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "CommandReturn",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Right",
+          "SingleClick": {
+            "Action": "ArrowRight",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Down",
+          "SingleClick": {
+            "Action": "ArrowDown",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Back",
+          "SingleClick": {
+            "Action": "Escape",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Home",
+          "SingleClick": {
+            "Action": "ShowDesktop",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "CustomShortcut",
+            "Shortcut": "LWin+Tab",
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "VolumeUp",
+          "SingleClick": {
+            "Action": "VolumeUp",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "VolumeDown",
+          "SingleClick": {
+            "Action": "VolumeDown",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "RepeatSingleClick",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Mute",
+          "SingleClick": {
+            "Action": "VolumeMute",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "YouTube",
+          "SingleClick": {
+            "Action": "AppSwitcher",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Netflix",
+          "SingleClick": {
+            "Action": "DeleteBackward",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        },
+        {
+          "Button": "Input",
+          "SingleClick": {
+            "Action": "OpenVSCode",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "DoubleClick": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          },
+          "LongPress": {
+            "Action": "Disabled",
+            "Shortcut": null,
+            "Text": null,
+            "Url": null,
+            "ApplicationProfileId": null
+          }
+        }
+      ]
+    }
+  ],
+  "SelectedDeviceId": "REPLACE_WITH_YOUR_DEVICE_ID",
+  "AppIntegrations": {},
+  "CustomApplications": []
+}
