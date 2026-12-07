@@ -5,7 +5,7 @@
 | 操作 | 效果 |
 |---|---|
 | 按住遥控器**语音键**说话、松开 | 文字进 WorkBuddy / Trae 输入框，**自动发送** |
-| Power | 切到 WorkBuddy（语音入口） |
+| Power | **秒切**到 WorkBuddy（Ctrl+Alt+Q 发热键，语音入口） |
 | Home 单击 / 双击 | 显示桌面 / 任务视图 |
 | OK / 返回 / 方向键 / 音量 | 回车 / Esc / 方向键 / 音量 |
 | YouTube / Netflix / Input | 应用切换器 / 退格 / 打开 VS Code |
@@ -38,10 +38,13 @@ auto_send_voice.py（tail RB 日志，检测语音结束）→ 自动补 Enter �
 ├── skill/g9n9n-remote-voice/              ← WorkBuddy skill 包（可直接加载）
 │   ├── SKILL.md                           ← skill 主入口
 │   ├── references/setup-guide.md          ← 从零配置逐步指南
-│   ├── references/pitfalls.md             ← 12 条踩坑记录（动手前必读）
+│   ├── references/pitfalls.md             ← 15 条踩坑记录（动手前必读）
 │   ├── references/troubleshooting.md      ← 故障排查速查表
 │   ├── scripts/auto_send_voice.py         ← 自动发送脚本 v5（WorkBuddy+Trae 双模式）
-│   └── assets/config.example.json         ← Remote Buddy 配置模板（实测按键布局）
+│   ├── scripts/focus_workbuddy.py         ← Power 键秒切 WorkBuddy 的全局热键脚本
+│   └── assets/
+│       ├── config.example.json            ← Remote Buddy 配置模板（Power=秒切）
+│       └── 启动脚本/                      ← 桌面启动/重启脚本模板
 └── README.md
 ```
 
@@ -63,12 +66,19 @@ v1（初版文档）只覆盖到"OK 键手动发送"。v2 新增：
 
 - ✅ **自动发送**：`auto_send_voice.py` v5，tail RB 日志检测语音结束自动补 Enter（单实例锁、时间戳去重、开关文件控制、心跳日志）
 - ✅ **Trae 双模式**：自动识别前台是 Trae 时转换为 Alt+V 点击切换式（延迟 2.5s，实测 1.8s 不够）
-- ✅ **12 条踩坑记录**：MoteDeck 不兼容 REV 0110、ETW 必须完整重启、Windows 占 GATT、AI 工具启动的后台进程会被清理等
+- ✅ **15 条踩坑记录**：MoteDeck 不兼容 REV 0110、ETW 必须完整重启、Windows 占 GATT、AI 工具启动的后台进程会被清理、提权脚本乱码解析中断、旧管理员进程杀不掉等
 - ✅ **完整故障排查速查表** + Remote Buddy 日志关键行对照
-- ✅ **实测最终按键布局** config.example.json（含 Home 双击任务视图 `LWin+Tab`）
+- ✅ **实测最终按键布局** config.example.json（Power 秒切、Home 双击任务视图 `LWin+Tab`）
+- ✅ **Power 键秒切方案**：`focus_workbuddy.py` 全局热键切已有窗口（纯 ctypes，毫秒级，替代慢的 OpenWorkBuddy），笔记本 + 台式机双机验证
 - ✅ WorkBuddy skill 包化，另一台机器可直接加载复刻
+
+## v2.1 更新内容（2026-12-07）
+
+- ✅ **Power 键秒切**：`focus_workbuddy.py`（Ctrl+Alt+Q 发热键 + SetForegroundWindow，严格按进程名匹配，不误切），config 模板 Power 从 `OpenWorkBuddy` 改为 `CustomShortcut`
+- ✅ **提权重启脚本加固**：`restart-rb.ps1` 改纯英文（修 PowerShell 5.1 中文乱码解析中断）+ 详细日志 `restart-rb.log`（可验证 UAC 后是否真的杀掉旧进程）
+- ✅ 踩坑增至 15 条（新增坑 14 乱码、坑 15 秒切），排查表新增对应条目
 
 ## 实测环境
 
 Windows 10 19045 + G9N9N 遥控器（VID 18D1 / PID 9450 / REV 0110，固件 A0 26.2，ATVV 1.0）
-整理日期：2026-12-05
+整理日期：2026-12-05，v2.1 更新：2026-12-07（笔记本 + 台式机双机验证）

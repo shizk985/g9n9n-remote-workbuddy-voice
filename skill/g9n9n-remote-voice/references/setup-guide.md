@@ -70,9 +70,20 @@ Bluetooth remote connected and ready
 - 用 `assets/启动脚本/启动自动发送.cmd` 模板做桌面启动脚本，指向本机 pythonw.exe 和脚本路径
 - 用户双击桌面脚本启动，确认 `auto_send.log` 有心跳
 
-### 8. 测试
+### 8. 部署 Power 键秒切脚本（推荐，替代慢的 OpenWorkBuddy）
 
-- 按 Power 键 → 切到 WorkBuddy
+`OpenWorkBuddy` 走进程启动，慢且可能弹 UAC。秒切方案（双机实测毫秒级）：
+
+1. 复制 `scripts/focus_workbuddy.py` 到固定目录，改顶部 `LOG_PATH` 为本机路径。
+2. 用 `assets/启动脚本/启动-切窗口热键.cmd` 做桌面启动（改 pythonw.exe 和脚本路径），每次开机双击；或用计划任务 `AtLogOn` 开机自启（任务动作指向 pythonw.exe + focus_workbuddy.py）。
+3. config.json 的 Power/SingleClick 已设为 `CustomShortcut` + `Ctrl+Alt+Q`（用本 skill 的 config 模板即是）。
+4. 提权重启 RB（见步骤 6 / `restart-rb.ps1`），让新配置生效。
+5. 测试：按 Power → `focus_workbuddy.log` 写 `已切到 WorkBuddy ... | 成功=是`。
+6. 若 `Ctrl+Alt+Q` 被占用：改脚本 `VK_Q` 和 config 的 `Shortcut` 为其他组合（如 `Ctrl+Alt+W`）。
+
+### 9. 测试
+
+- 按 Power 键 → 秒切到 WorkBuddy（光标在输入框）
 - 按住语音键说话 → 松开 → 文字进对话框 → 1.5s 后自动发送
 - 按 Home → 显示桌面；双击 Home → 任务视图
 - 确认 OK / 方向键 / 音量键 / 退格键（Netflix）正常
@@ -95,5 +106,5 @@ Bluetooth remote connected and ready
 - [ ] 按住语音说话，文字进 WorkBuddy 对话框（不是剪贴板）
 - [ ] 松开后 `auto_send.log` 出现"已发送 Enter"
 - [ ] Home 单击显示桌面、双击任务视图
-- [ ] Netflix 退格、Power 切 WorkBuddy、方向键/音量键正常
+- [ ] Netflix 退格、Power 秒切 WorkBuddy（focus_workbuddy.log 有"成功=是"）、方向键/音量键正常
 - [ ] （可选）Trae 语音按住说、松开自动发送

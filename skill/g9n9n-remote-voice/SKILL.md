@@ -44,6 +44,7 @@ WorkBuddy 自带语音（长按 Alt 触发）识别 → 文字直接进对话框
 - **"语音不上屏 / 进了剪贴板"** → 查 troubleshooting 的"语音不上屏"
 - **"松开不自动发送"** → 查 troubleshooting 的"自动发送失效"
 - **"想用 Trae 语音"** → 走【Trae 模式配置】，并读 `references/pitfalls.md` 的 Trae 相关坑
+- **"切 WorkBuddy 慢 / 想秒切"** → 走【Power 键秒切方案】，并读 pitfalls 坑 14、坑 15
 - **"换电脑复刻 / 改按键功能"** → 用 `assets/config.example.json` 改设备 ID 和映射，走 Step 4+5
 
 动手前**必读** `references/pitfalls.md`——每个坑都对应一次实际失败，能省大量返工时间。
@@ -115,12 +116,23 @@ Trae 语音是**点击切换式**（Alt+V 点一下开始、再点一下停止�
 - Trae 麦克风也需指向 CABLE Output（系统默认已是即可）。
 - 延迟参数 `DELAY_TRAE` 不能低于 2.2s——实测 1.8s 时 Trae 还没转写完，Enter 发早了不发送。
 
+## Power 键秒切方案（推荐，替代 OpenWorkBuddy）
+
+RB 内置的 `OpenWorkBuddy` 走进程启动，慢且可能弹 UAC。秒切正解是发热键切已有窗口，双机实测毫秒级：
+
+1. 复制 `scripts/focus_workbuddy.py` 到固定目录，改顶部 `LOG_PATH` 为本机路径。它监听全局热键 `Ctrl+Alt+Q`，把已运行的 `workbuddy-app.exe` 主窗口切前台（纯 ctypes，无第三方依赖；严格按进程名匹配，避免误切；失败用 AttachThreadInput 兜底）。
+2. 用 `assets/启动脚本/启动-切窗口热键.cmd` 做桌面启动（改 pythonw.exe 和脚本路径），或用计划任务 `AtLogOn` 开机自启。
+3. config.json 的 Power/SingleClick 改成 `Action: CustomShortcut` + `Shortcut: Ctrl+Alt+Q`（`assets/config.example.json` 已是此版）。
+4. **提权重启 RB**（`assets/启动脚本/restart-rb.ps1` + `重启Remote Buddy.cmd`），否则仍走旧动作。
+5. 验证：按 Power → `focus_workbuddy.log` 出现 `已切到 WorkBuddy ... | 成功=是`。
+6. 热键冲突处理：若 `Ctrl+Alt+Q` 被占用，改脚本 `VK_Q` 和 config 的 Shortcut（如 `Ctrl+Alt+W`）。
+
 ## 最终按键布局（实测版）
 
 | 按键 | 单击 | 双击/长按 |
 |---|---|---|
 | 语音键 | 按住说话，松开自动发送 | — |
-| Power | 切到 WorkBuddy（语音入口） | — |
+| Power | 秒切到 WorkBuddy（Ctrl+Alt+Q 发热键，语音入口） | — |
 | Home | 显示桌面（Win+D） | 双击：任务视图 LWin+Tab |
 | OK | Enter 发送 | 长按：Ctrl+Enter |
 | 返回 | Esc | — |
@@ -136,5 +148,6 @@ Trae 语音是**点击切换式**（Alt+V 点一下开始、再点一下停止�
 - `references/pitfalls.md`：踩坑记录——每个坑的现象、根因、解法（**动手前必读**）
 - `references/troubleshooting.md`：故障排查速查表
 - `scripts/auto_send_voice.py`：自动发送脚本 v5（WorkBuddy + Trae 双模式）
-- `assets/config.example.json`：Remote Buddy 配置模板（实测最终按键布局）
-- `assets/启动脚本/`：桌面启动/暂停/启用脚本模板
+- `scripts/focus_workbuddy.py`：Power 键秒切 WorkBuddy 的全局热键脚本（纯 ctypes）
+- `assets/config.example.json`：Remote Buddy 配置模板（实测最终按键布局，Power=秒切）
+- `assets/启动脚本/`：桌面启动/暂停/启用脚本模板（含秒切热键 + 提权重启 RB）

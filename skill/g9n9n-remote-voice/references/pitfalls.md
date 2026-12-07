@@ -142,3 +142,31 @@ HidDeviceReader started successfully
 **教训**：验证遥控器语音是否真生效，**必须看 Remote Buddy 日志**（`availability=available`、`voice_active=true`、按键事件计数增长），不能凭"输入法弹窗出来了"想当然。
 
 **附赠备用方案**：遥控器链路彻底不通时，键盘 `Ctrl+Win` 唤起微信输入法语音输入（按住说话）是已验证可用的退路，麦克风选 CABLE Output 或系统默认均可，完全绕开遥控器和虚拟声卡链路。
+
+---
+
+## 坑 14：重启脚本中文乱码导致解析中断（PowerShell 5.1 编码）
+
+**现象**：双击"重启 Remote Buddy.cmd"，弹 UAC 点了是，但旧 RB 没被杀、新配置没加载，Power 键仍走旧动作；用户看到脚本窗口里中文全是乱码。
+
+**根因**：`restart-rb.ps1` 存成 UTF-8 无 BOM，Windows PowerShell 5.1 按系统 ANSI（GBK）解读，中文注释/字符串乱码，脚本解析到一半就中断，杀进程那步根本没执行。
+
+**结论**：
+- 提权脚本 `restart-rb.ps1` 一律写成**纯 ASCII 英文**（注释、输出全英文），cmd 里加 `chcp 65001`。
+- `.cmd` 文件用 **CRLF 换行**（LF 换行会让 cmd 解析异常）。
+- 脚本写详细日志（本项目 `restart-rb.log`），记录：是否提权成功、taskkill 返回码、剩余进程数、新进程 PID/启动时间。这样"点了 UAC 但没生效"能一眼看出卡在哪步。
+
+---
+
+## 坑 15：Power 键切 WorkBuddy 慢——OpenWorkBuddy 要换成发热键切窗口
+
+**现象**：按 Power 切 WorkBuddy 要等好几秒，甚至弹窗；台式机上同样遥控器却"秒切、丝滑"。
+
+**根因**：Remote Buddy 的 `OpenWorkBuddy` 动作走"进程启动 / 借 Explorer 代启动"，慢且某些 UAC 配置下会失败弹窗。台式机的正解是**发热键切已有窗口**——全局热键 + `SetForegroundWindow` 直接把已运行的 WorkBuddy 窗口切到前台，毫秒级。
+
+**结论**（秒切方案，已在笔记本+台式机双机验证）：
+1. 用 `scripts/focus_workbuddy.py` 常驻监听全局热键 `Ctrl+Alt+Q`，收到就把 `workbuddy-app.exe` 主窗口切前台。纯 ctypes 读进程名（**不依赖 psutil**），严格按进程名匹配（避免误切标题含 "WorkBuddyShare" 的资源管理器窗口），`SetForegroundWindow` 失败用 `AttachThreadInput` 兜底。
+2. config.json 的 Power/SingleClick 改成 `CustomShortcut` + `Ctrl+Alt+Q`（**不是** `OpenWorkBuddy`）。
+3. 用 `assets/启动脚本/启动-切窗口热键.cmd` 启动常驻，可用计划任务 `AtLogOn` 做开机自启。
+4. 验证：按 Power 后 `focus_workbuddy.log` 写 `已切到 WorkBuddy ... | 前台=WorkBuddy | 成功=是`。
+5. 注意：热键别和系统/其他软件冲突（台式机 `Ctrl+Alt+W` 被占用才改用 Q；笔记本 Q 可用）。改 Power 配置后**必须提权重启 RB**（见坑 9、坑 14），否则仍走旧动作——日志里 `Mapped open preset application ... app=WorkBuddy` 就是没生效的证据。

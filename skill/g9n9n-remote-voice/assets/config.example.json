@@ -30,8 +30,8 @@
         {
           "Button": "Power",
           "SingleClick": {
-            "Action": "OpenWorkBuddy",
-            "Shortcut": null,
+            "Action": "CustomShortcut",
+            "Shortcut": "Ctrl+Alt+Q",
             "Text": null,
             "Url": null,
             "ApplicationProfileId": null

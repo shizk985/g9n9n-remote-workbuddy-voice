@@ -53,6 +53,21 @@ Remote Buddy 改配置必须重启才生效。双击「重启 Remote Buddy.cmd�
 
 **注意**：RB 是管理员权限进程，普通权限结束不掉，必须用提权脚本。托盘正常退出会把内存配置写回文件，可能覆盖你的修改——所以改动配置后要用"强制结束 + 重启"的方式（坑 9）。
 
+**验证重启真的成功**（点了 UAC 却没生效时看这个）：查 `restart-rb.log`，应看到 `admin=True`、`kill old RB ... taskkill rc=0`、`RB remaining after kill = 0`、`new RB pid=... start=...`。若日志乱码或脚本卡住 → 重启脚本编码问题（坑 14，脚本须纯英文 + CRLF）。若 RB 日志仍见 `Mapped open preset application ... app=WorkBuddy` → 旧进程没杀死，配置没加载。
+
+---
+
+## Power 键切 WorkBuddy 慢 / 不秒切
+
+1. **查 focus 脚本进程**：
+   ```powershell
+   Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*focus_workbuddy.py*' }
+   ```
+   没有 → 双击「启动-切窗口热键.cmd」（或用计划任务开机自启）。
+2. **查 RB 配置**：Power/SingleClick 应是 `CustomShortcut` + `Ctrl+Alt+Q`。若是 `OpenWorkBuddy` → 改配置并提权重启 RB（上面那节）。
+3. **查日志**：按 Power 后 `focus_workbuddy.log` 应有 `已切到 WorkBuddy ... | 成功=是`；`app.log` 应是 `Mapped custom shortcut ... shortcut='Ctrl+Alt+Q'`，而非 `Mapped open preset application`。
+4. **热键被占用**：Ctrl+Alt+Q 若被别的软件占用，focus 脚本启动时会记 `注册热键失败`，换 `Ctrl+Alt+W` 等（脚本 `VK_Q` + config `Shortcut` 同改）。
+
 ---
 
 ## Trae 语音不工作
