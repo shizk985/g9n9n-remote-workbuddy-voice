@@ -1,4 +1,4 @@
-# G9N9N 遥控器语音输入 · WorkBuddy / Trae 方案（v2）
+# G9N9N 遥控器语音输入 · WorkBuddy / Trae 方案（v2.1）
 
 十几元的 G9N9N / Chromecast / Google TV 兼容蓝牙遥控器（VID 18D1 / PID 9450 / REV 0110），在 Windows 上实现**全键盘免操作语音输入**：
 
