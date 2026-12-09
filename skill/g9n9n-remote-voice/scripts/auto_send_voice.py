@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-语音键松开后自动发送 Enter（v5：加入 Trae 语音模式）。
+语音键松开后自动发送 Enter（v6：Trae 4s 延迟 + 发送前后两次切回前台，避免焦点跑偏）。
 原理：tail Remote Buddy 日志的 "Voice session started/ended" 行。
 
 - WorkBuddy 模式（默认）：松开语音键延迟 DELAY 秒后发一次 Enter。
 - Trae 模式（前台进程名含 Trae 时自动启用）：
     按下语音键 -> 发 Alt+V 开始录音
-    松开语音键 -> 发 Alt+V 停止录音 -> 延迟后发 Enter 发送
+    松开语音键 -> 切回 Trae -> 发 Alt+V 停止录音
+    -> 等 4s 转写 -> 再切回 Trae -> 发 Enter 发送
 - 全局互斥量（Local 命名空间）：保证只有一个实例。
 - 时间戳去重：3 秒内只发一次。
 - 开关文件 FLAG_PATH 存在才发送。
@@ -25,7 +26,7 @@ FLAG_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.enable"
 STATE_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.log"
 LAST_SEND_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\last_send.time"
 DELAY = 1.5          # WorkBuddy：松开后等待文字上屏
-DELAY_TRAE = 2.5     # Trae：停止录音后等待转写文字上屏（1.8s实测不够，改回2.5s）
+DELAY_TRAE = 4.0     # Trae：停止录音后等待转写文字上屏（Trae卡时需4s，2.5s实测发早了）
 HEARTBEAT = 10
 DEDUP_WINDOW = 3.0
 
@@ -88,6 +89,37 @@ def is_trae():
     proc = foreground_process()
     return ("trae" in proc), os.path.basename(proc)
 
+def bring_trae_to_front():
+    """枚举窗口找到 Trae 主窗口并切到前台，返回是否成功"""
+    found = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cb(hwnd, lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = kernel32.OpenProcess(0x1000, False, pid.value)
+        if h:
+            buf = ctypes.create_unicode_buffer(512)
+            size = wintypes.DWORD(512)
+            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                if "trae" in os.path.basename(buf.value).lower():
+                    found.append(hwnd)
+            kernel32.CloseHandle(h)
+        return True
+    try:
+        user32.EnumWindows(WNDENUMPROC(cb), 0)
+    except Exception:
+        return False
+    if not found:
+        return False
+    hwnd = found[0]
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+    user32.BringWindowToTop(hwnd)
+    return user32.GetForegroundWindow() == hwnd
+
 def send_key(vk, up=False):
     inp = INPUT()
     inp.type = INPUT_KEYBOARD
@@ -143,7 +175,7 @@ def main():
         log_state("已有 v5 实例在运行，本实例退出")
         return
 
-    log_state("auto-send 启动 v5（WorkBuddy+Trae 双模式），延迟 %.1fs/%.1fs" % (DELAY, DELAY_TRAE))
+    log_state("auto-send 启动 v6（WorkBuddy+Trae 双模式，发送前切回前台），延迟 %.1fs/%.1fs" % (DELAY, DELAY_TRAE))
     try:
         f = open_at_end()
     except Exception as e:
@@ -185,10 +217,15 @@ def main():
                     continue
                 if trae_active:
                     time.sleep(0.3)
+                    # 发送前把 Trae 切回前台，避免焦点跑偏导致 Alt+V/Enter 发错窗口
+                    brought = bring_trae_to_front()
                     r = send_alt_v()
-                    log_state("Trae 模式：松开语音键，已发 Alt+V 停止录音 | 返回=%s" % (r,))
+                    log_state("Trae 模式：松开语音键，已发 Alt+V 停止录音 | 切回Trae=%s | 返回=%s" % (brought, r))
                     trae_active = False
                     time.sleep(DELAY_TRAE)
+                    # 等待转写期间焦点可能又跑偏，发 Enter 前再切一次
+                    brought2 = bring_trae_to_front()
+                    log_state("Trae 模式：发 Enter 前二次确认前台 | 切回Trae=%s | 前台=%s" % (brought2, foreground_title()))
                 else:
                     time.sleep(DELAY)
                 if not os.path.exists(FLAG_PATH):

@@ -1,84 +1,97 @@
-# G9N9N 遥控器语音输入 · WorkBuddy / Trae 方案（v2.1）
+# Remote Buddy Voice Input for WorkBuddy & Trae — G9N9N / Chromecast / Google TV Bluetooth Remote on Windows
 
-十几元的 G9N9N / Chromecast / Google TV 兼容蓝牙遥控器（VID 18D1 / PID 9450 / REV 0110），在 Windows 上实现**全键盘免操作语音输入**：
+> Push-to-talk voice dictation with a $2 remote: hold the **voice button**, speak, release — text lands in the **WorkBuddy** or **Trae** input box and is **sent automatically**. Built on **Remote Buddy** + a virtual audio cable. No keyboard or mouse required.
 
-| 操作 | 效果 |
+[中文版 README](README.zh-CN.md) · [Full experience notes](docs/%E9%81%A5%E6%8E%A7%E5%99%A8%E8%AF%AD%E9%9F%B3%E6%96%B9%E6%A1%88-%E5%AE%8C%E6%95%B4%E7%BB%8F%E9%AA%8C%E6%80%BB%E7%BB%93.md) · [WorkBuddy skill](skill/g9n9n-remote-voice/)
+
+**Keywords / topics:** Remote Buddy, G9N9N, Chromecast remote, Google TV remote, Bluetooth voice remote, push-to-talk, voice input, voice dictation, speech to text, Windows voice typing, WorkBuddy, Trae, auto send, VB-CABLE, virtual microphone, ATVV, HID remote, AI coding assistant.
+
+A cheap **G9N9N / Chromecast / Google TV compatible Bluetooth remote** (VID `18D1` / PID `9450` / REV `0110`, built-in mic, ATVV audio) is turned into a hands-free **voice keyboard** for Windows. It works with any app that has a push-to-talk hotkey — this repo ships ready-made profiles for **WorkBuddy** (hold Left Alt) and **Trae** (Alt+V).
+
+| Remote action | Effect |
 |---|---|
-| 按住遥控器**语音键**说话、松开 | 文字进 WorkBuddy / Trae 输入框，**自动发送** |
-| Power | **秒切**到 WorkBuddy（Ctrl+Alt+Q 发热键，语音入口） |
-| Home 单击 / 双击 | 显示桌面 / 任务视图 |
-| OK / 返回 / 方向键 / 音量 | 回车 / Esc / 方向键 / 音量 |
-| YouTube / Netflix / Input | 应用切换器 / 退格 / 打开 VS Code |
+| Hold **voice button** → speak → release | Text is dictated into WorkBuddy / Trae and **auto-sent** with Enter |
+| **Power** | Instantly switch/focus the WorkBuddy window (Ctrl+Alt+Q hotkey) |
+| **Home** single / double tap | Show desktop / Task View |
+| **OK / Back / D-pad / Vol** | Enter / Esc / arrows / volume |
+| **YouTube / Netflix / Input** | App switcher / Backspace / open VS Code |
 
-声音走**遥控器自带麦克风**（蓝牙 ATVV → 虚拟声卡 CABLE Output），不是电脑麦克风。
+Audio comes from the **remote's own microphone** (Bluetooth ATVV → virtual sound card `CABLE Output` set as the Windows default mic) — not from the PC microphone.
 
-## 原理链路
-
-```
-遥控器语音键（按住）
-   ↓ 蓝牙 ATVV 音频流
-Remote Buddy（收音频 → 写入虚拟声卡 CABLE Input → 发一个 LAlt 按键）
-   ↓
-CABLE Output（设为 Windows 系统默认麦克风）
-   ↓
-WorkBuddy 自带语音（长按 Alt 触发）识别 → 文字直接进对话框
-   ↓
-auto_send_voice.py（tail RB 日志，检测语音结束）→ 自动补 Enter 发送
-```
-
-三个核心决策（血泪换来的）：
-1. **放弃 Remote Buddy 的"应用集成 + 微信输入法"链路**——UI Automation 只等 350ms，WorkBuddy 界面扫描要 7~25 秒，必然超时。
-2. **改用 WorkBuddy（长按 Alt）/ Trae（Alt+V）自带语音**。
-3. **自动发送靠外挂脚本** `auto_send_voice.py`（两个软件都没有此开关）。
-
-## 仓库结构
+## How it works
 
 ```
-├── docs/遥控器语音方案-完整经验总结.md     ← 人读的完整经验复盘（先看这个）
-├── skill/g9n9n-remote-voice/              ← WorkBuddy skill 包（可直接加载）
-│   ├── SKILL.md                           ← skill 主入口
-│   ├── references/setup-guide.md          ← 从零配置逐步指南
-│   ├── references/pitfalls.md             ← 15 条踩坑记录（动手前必读）
-│   ├── references/troubleshooting.md      ← 故障排查速查表
-│   ├── scripts/auto_send_voice.py         ← 自动发送脚本 v5（WorkBuddy+Trae 双模式）
-│   ├── scripts/focus_workbuddy.py         ← Power 键秒切 WorkBuddy 的全局热键脚本
+Voice button hold (remote)
+   ↓ Bluetooth ATVV audio stream
+Remote Buddy  (captures audio → writes to virtual cable "CABLE Input" → emits an LAlt keypress)
+   ↓
+CABLE Output  (set as Windows default microphone)
+   ↓
+App's own push-to-talk dictation
+   (WorkBuddy: hold Left Alt  |  Trae: Alt+V toggle)
+   ↓
+auto_send_voice.py  (tails the Remote Buddy log, detects voice end, presses Enter)
+```
+
+Three hard-won design decisions:
+
+1. **Abandoned Remote Buddy's "app integration + IME" route** — its UI Automation timeout is only 350 ms while the WorkBuddy UI scan takes 7–25 s, so it always times out.
+2. **Use the app's built-in dictation instead** — WorkBuddy hold-Alt, Trae Alt+V toggle.
+3. **Auto-send is done by an external script**, `auto_send_voice.py` (neither app exposes a send-on-stop switch).
+
+## What's in the repo
+
+```
+├── README.md                                   ← you are here (English)
+├── README.zh-CN.md                             ← 中文版
+├── docs/遥控器语音方案-完整经验总结.md              ← full Chinese post-mortem (start here for deep details)
+├── skill/g9n9n-remote-voice/                   ← WorkBuddy skill package (load directly)
+│   ├── SKILL.md
+│   ├── references/setup-guide.md               ← step-by-step from zero (8 steps)
+│   ├── references/pitfalls.md                  ← 16 pitfalls (read before you start)
+│   ├── references/troubleshooting.md           ← quick troubleshooting table
+│   ├── scripts/auto_send_voice.py              ← auto-send script v6 (WorkBuddy + Trae dual mode)
+│   ├── scripts/focus_workbuddy.py              ← global hotkey to instant-focus WorkBuddy
 │   └── assets/
-│       ├── config.example.json            ← Remote Buddy 配置模板（Power=秒切）
-│       └── 启动脚本/                      ← 桌面启动/重启脚本模板
-└── README.md
+│       ├── config.example.json                 ← Remote Buddy config template (Power = instant focus)
+│       └── 启动脚本/                            ← startup / restart script templates
 ```
 
-## 快速开始
+## Quick start
 
-1. 通读 `docs/遥控器语音方案-完整经验总结.md`
-2. 把 `skill/g9n9n-remote-voice/` 整个目录放进 `~/.workbuddy/skills/`（WorkBuddy 自动识别）
-3. 对 WorkBuddy 说："帮我配 G9N9N 遥控器语音输入"
-4. 或按 `skill/g9n9n-remote-voice/references/setup-guide.md` 手动走完 8 步
+1. Read `docs/遥控器语音方案-完整经验总结.md` (Chinese, full details).
+2. Copy the whole `skill/g9n9n-remote-voice/` folder into `~/.workbuddy/skills/` (WorkBuddy picks it up automatically).
+3. Tell WorkBuddy: "help me set up G9N9N remote voice input".
+4. Or follow `skill/g9n9n-remote-voice/references/setup-guide.md` manually.
 
-需要的软件：
-- [Remote Buddy](https://github.com/zfdang/remote-buddy-windows)（接蓝牙、收语音、发按键，管理员权限运行）
-- [VB-CABLE](https://vb-audio.com/Cable/)（虚拟声卡）
-- Python 3.12（跑自动发送脚本，无第三方依赖）
+Required software:
 
-## v2 更新内容（相比 v1）
+- [Remote Buddy](https://github.com/zfdang/remote-buddy-windows) — BLE HID/GATT bridge, audio capture, keypress emission (run as admin)
+- [VB-CABLE](https://vb-audio.com/Cable/) — virtual audio device (`CABLE Input` → `CABLE Output`)
+- Python 3.12 — runs the auto-send script (standard library only, no third-party packages)
 
-v1（初版文档）只覆盖到"OK 键手动发送"。v2 新增：
+## Changelog
 
-- ✅ **自动发送**：`auto_send_voice.py` v5，tail RB 日志检测语音结束自动补 Enter（单实例锁、时间戳去重、开关文件控制、心跳日志）
-- ✅ **Trae 双模式**：自动识别前台是 Trae 时转换为 Alt+V 点击切换式（延迟 2.5s，实测 1.8s 不够）
-- ✅ **15 条踩坑记录**：MoteDeck 不兼容 REV 0110、ETW 必须完整重启、Windows 占 GATT、AI 工具启动的后台进程会被清理、提权脚本乱码解析中断、旧管理员进程杀不掉等
-- ✅ **完整故障排查速查表** + Remote Buddy 日志关键行对照
-- ✅ **实测最终按键布局** config.example.json（Power 秒切、Home 双击任务视图 `LWin+Tab`）
-- ✅ **Power 键秒切方案**：`focus_workbuddy.py` 全局热键切已有窗口（纯 ctypes，毫秒级，替代慢的 OpenWorkBuddy），笔记本 + 台式机双机验证
-- ✅ WorkBuddy skill 包化，另一台机器可直接加载复刻
+**v2.2 (2026-12-10)** — English README + keyword-rich repo metadata; auto-send script upgraded to **v6**:
+- Trae mode waits **4.0 s** for transcription (2.5 s sent too early when Trae was laggy).
+- Before releasing Alt+V and before pressing Enter, the script now **re-focuses the Trae window** twice to prevent focus drift from sending keys to the wrong app.
 
-## v2.1 更新内容（2026-12-07）
+**v2.1 (2026-12-07)**
+- Instant Power-key focus via `focus_workbuddy.py` (Ctrl+Alt+Q + `SetForegroundWindow`, strict process-name match); config template Power action switched from `OpenWorkBuddy` to `CustomShortcut`.
+- Hardened privileged restart script (`restart-rb.ps1` rewritten in plain ASCII to fix PowerShell 5.1 UTF-8 mojibake), with a `restart-rb.log` to verify the UAC step actually killed the old process.
+- Pitfalls expanded to 15.
 
-- ✅ **Power 键秒切**：`focus_workbuddy.py`（Ctrl+Alt+Q 发热键 + SetForegroundWindow，严格按进程名匹配，不误切），config 模板 Power 从 `OpenWorkBuddy` 改为 `CustomShortcut`
-- ✅ **提权重启脚本加固**：`restart-rb.ps1` 改纯英文（修 PowerShell 5.1 中文乱码解析中断）+ 详细日志 `restart-rb.log`（可验证 UAC 后是否真的杀掉旧进程）
-- ✅ 踩坑增至 15 条（新增坑 14 乱码、坑 15 秒切），排查表新增对应条目
+**v2 (vs v1)**
+- **Auto-send** via `auto_send_voice.py` (single-instance lock, timestamp dedup, flag-file switch, heartbeat log).
+- **Trae dual mode** (Alt+V toggle conversion).
+- **15 pitfalls** documented (MoteDeck incompatible with REV 0110, ETW requires a full reboot, Windows grabbing GATT, agent-spawned background processes being reaped, mojibake breaking script parsing, un-killable old admin process, etc.).
+- Full troubleshooting table + Remote Buddy log line reference.
+- WorkBuddy skill packaging for one-command replication on another machine.
 
-## 实测环境
+## Tested environment
 
-Windows 10 19045 + G9N9N 遥控器（VID 18D1 / PID 9450 / REV 0110，固件 A0 26.2，ATVV 1.0）
-整理日期：2026-12-05，v2.1 更新：2026-12-07（笔记本 + 台式机双机验证）
+Windows 10 19045 + G9N9N remote (VID `18D1` / PID `9450` / REV `0110`, firmware A0 26.2, ATVV 1.0). Verified on both a laptop and a desktop.
+
+## License & notes
+
+Personal setup notes shared for reference. Use at your own risk. Remote Buddy and VB-CABLE are third-party products — this repo is not affiliated with them.

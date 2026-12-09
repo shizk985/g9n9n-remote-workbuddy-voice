@@ -103,13 +103,13 @@ HidDeviceReader started successfully
 
 ---
 
-## 坑 10：Trae 延迟不能低于 2.2 秒
+## 坑 10：Trae 延迟不能低于 2.2 秒（v6 起改为 4.0s）
 
-**现象**：把 Trae 停止录音后的等待从 2.5s 缩到 1.8s，结果文字上屏了但不自动发送，用户得手动按 V 键。
+**现象**：把 Trae 停止录音后的等待从 2.5s 缩到 1.8s，结果文字上屏了但不自动发送，用户得手动按 V 键。进一步实测：Trae 页面卡顿时 2.5s 仍会发早。
 
-**根因**：Trae 转写比 WorkBuddy 慢，1.8s 时还没转写完，Enter 发早了（日志：15:49:36 停止录音→15:49:38 发 Enter，Trae 未就绪）。
+**根因**：Trae 转写比 WorkBuddy 慢且不稳定，1.8s / 2.5s 时可能还没转写完，Enter 发早了（日志：15:49:36 停止录音→15:49:38 发 Enter，Trae 未就绪）。
 
-**结论**：`DELAY_TRAE` 保持 2.5s，不要低于 2.2s。WorkBuddy 的 `DELAY` 可以是 1.5s。
+**结论**：`DELAY_TRAE` v6 改为 **4.0s**（留足卡顿余量），不要低于 2.2s。WorkBuddy 的 `DELAY` 可以是 1.5s。
 
 ---
 
@@ -170,3 +170,13 @@ HidDeviceReader started successfully
 3. 用 `assets/启动脚本/启动-切窗口热键.cmd` 启动常驻，可用计划任务 `AtLogOn` 做开机自启。
 4. 验证：按 Power 后 `focus_workbuddy.log` 写 `已切到 WorkBuddy ... | 前台=WorkBuddy | 成功=是`。
 5. 注意：热键别和系统/其他软件冲突（台式机 `Ctrl+Alt+W` 被占用才改用 Q；笔记本 Q 可用）。改 Power 配置后**必须提权重启 RB**（见坑 9、坑 14），否则仍走旧动作——日志里 `Mapped open preset application ... app=WorkBuddy` 就是没生效的证据。
+
+---
+
+## 坑 16：Trae 转写等待期间焦点跑偏，Enter 发错窗口（v6 修复）
+
+**现象**：Trae 语音松开后有时能上屏、有时不能；日志显示 Alt+V 停止成功、文字也转写出来了，但 Enter 没让 Trae 发送，焦点跑到了别的窗口。
+
+**根因**：Trae 转写那几秒里焦点被系统或其他程序抢走，`Alt+V` 停止录音和 4s 后的 `Enter` 有可能发到错误的窗口，导致该停的没停、该发的没发。
+
+**结论**：`auto_send_voice.py` v6 加 `bring_trae_to_front()`——枚举窗口按进程名匹配 `Trae` 主窗口，`SetForegroundWindow` 切回前台。两个时机各切一次：①发 Alt+V 停止录音之前；②等待转写完、发 Enter 之前（二次确认）。日志里看 `切回Trae=True` 和 `已发送 Enter`。
