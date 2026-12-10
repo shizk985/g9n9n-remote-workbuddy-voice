@@ -1,27 +1,38 @@
 # -*- coding: utf-8 -*-
 """
-遥控器语音链路看门狗 —— 保证三个进程常驻（v2，2026-12-10）
+遥控器语音链路看门狗 —— 保证链路常驻且健康（v3，2026-12-10）
 
-每 CHECK_INTERVAL 秒检查一次：
-1. auto_send_voice.py（自动发送）—— 挂了普通权限拉起
-2. focus_workbuddy.py（Power 秒切热键）—— 挂了普通权限拉起
-3. RemoteBuddy.App.exe（核心）—— 挂了触发高权限计划任务 G9N9N_RB_Boot 拉起
+【重要】本脚本必须由 Windows 任务计划程序（G9N9N_Watchdog 任务）启动，
+        不要从 AI 助手的临时对话会话里 pythonw 直接启动 —— 那样对话回合
+        结束时系统会连同整组子进程一起清理，表现为"用一会儿就坏"。
+        任务计划启动的进程挂在系统服务下，才真正常驻。
+
+v3 相比 v2.1 的改进（健康校验，不只数进程）：
+1. auto_send：检查 auto_send.log 最后心跳时间，超过 STALE_SEC 没更新即判定
+   假死，强杀所有实例后重启（进程在但不干活也能自愈）。
+2. focus：日志非周期心跳，改为检测实例数 >1 时清理多余的（解决 1409
+   热键占用），并保留最早的实例。
+3. 心跳日志写入 watchdog.log，便于外部确认看门狗本身活着。
 
 检测统一用 PowerShell Get-CimInstance（能看见提权进程，tasklist 在受限上下文会漏报）。
-日志：watchdog.log
+RB 由 G9N9N_RB_Boot 登录任务负责提权启动，看门狗不碰。
 """
 import os
+import re
 import subprocess
 import time
+from datetime import datetime
 
 CHECK_INTERVAL = 120  # 秒
+STALE_SEC = 45        # auto_send 日志超过此秒数无心跳 → 假死
 PY = r"C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\pythonw.exe"
 ROOT = r"D:\WorkBuddyOutput\RemoteBuddy"
 AUTO_SEND = ROOT + r"\auto_send_voice.py"
 FOCUS = ROOT + r"\focus_workbuddy.py"
-RB_EXE = ROOT + r"\RemoteBuddy_app\RemoteBuddy.App.exe"
+AUTO_SEND_LOG = ROOT + r"\auto_send.log"
 LOG = ROOT + r"\watchdog.log"
-RB_BOOT_TASK = "G9N9N_RB_Boot"
+
+TS_RE = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]")
 
 
 def log(msg):
@@ -36,31 +47,49 @@ def _ps(query):
     try:
         r = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", query],
-            capture_output=True, text=True, timeout=20
+            capture_output=True, text=True, timeout=25
         )
         return r.stdout.strip()
     except Exception:
         return ""
 
 
-def running_script(name):
-    """检测命令行含 name 的 pythonw 进程是否存在"""
-    q = ("@(Get-CimInstance Win32_Process | Where-Object { "
-         "$_.Name -eq 'pythonw.exe' -and $_.CommandLine -like '*%s*' }).Count" % name)
+def list_py_pids(script_name):
+    """返回命令行含 script_name 的 pythonw 进程 PID 列表（按启动时间升序）"""
+    q = ("Get-CimInstance Win32_Process | Where-Object { "
+         "$_.Name -eq 'pythonw.exe' -and $_.CommandLine -like '*%s*' } | "
+         "Sort-Object CreationDate | ForEach-Object { $_.ProcessId }" % script_name)
     out = _ps(q)
-    try:
-        return int(out) > 0
-    except Exception:
-        return False
+    pids = []
+    for line in out.splitlines():
+        line = line.strip()
+        if line.isdigit():
+            pids.append(int(line))
+    return pids
 
 
-def running_rb():
-    q = "@(Get-Process -Name 'RemoteBuddy.App' -ErrorAction SilentlyContinue).Count"
-    out = _ps(q)
+def log_age_sec(path):
+    """日志文件最后一条时间戳距现在的秒数；读不到返回 None"""
     try:
-        return int(out) > 0
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            last_ts = None
+            for line in f:
+                m = TS_RE.match(line)
+                if m:
+                    last_ts = m.group(1)
+        if not last_ts:
+            return None
+        t = datetime.strptime(last_ts, "%Y-%m-%d %H:%M:%S")
+        return (datetime.now() - t).total_seconds()
     except Exception:
-        return False
+        return None
+
+
+def kill_pids(pids):
+    if not pids:
+        return
+    idlist = ",".join(str(p) for p in pids)
+    _ps("Stop-Process -Id %s -Force -ErrorAction SilentlyContinue" % idlist)
 
 
 def start_py(script):
@@ -73,37 +102,54 @@ def start_py(script):
         return False
 
 
-def start_rb():
-    """RB 需管理员权限：优先触发已注册的高权限计划任务"""
-    out = _ps('schtasks /Run /TN "%s" 2>&1' % RB_BOOT_TASK)
-    if out and "ERROR" not in out.upper():
-        log("已通过计划任务拉起 Remote Buddy")
-        return True
-    # 兜底：普通权限启动（若 RB 需要管理员权限会失败，但值得一试）
-    try:
-        subprocess.Popen([RB_EXE], cwd=os.path.dirname(RB_EXE),
-                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
-        log("已普通权限拉起 Remote Buddy（若需提权可能失败，请检查）")
-        return True
-    except Exception as e:
-        log("拉起 Remote Buddy 失败: %s" % e)
-        return False
+def check_auto_send():
+    pids = list_py_pids("auto_send_voice.py")
+    if not pids:
+        log("auto_send 掉线，拉起中")
+        if start_py(AUTO_SEND):
+            log("auto_send 已拉起")
+        return
+    # 多实例：保留最早一个，杀其余
+    if len(pids) > 1:
+        log("auto_send 多实例(%d)，清理到 1 个" % len(pids))
+        kill_pids(pids[1:])
+    # 健康校验：日志心跳是否新鲜
+    age = log_age_sec(AUTO_SEND_LOG)
+    if age is None:
+        log("auto_send 日志无法读取时间戳，跳过健康校验（进程数=%d）" % len(pids))
+        return
+    if age > STALE_SEC:
+        log("auto_send 假死！日志已 %.0fs 无心跳（阈值%ds），强杀重启" % (age, STALE_SEC))
+        kill_pids(pids)
+        time.sleep(1)
+        if start_py(AUTO_SEND):
+            log("auto_send 重启完成")
+    else:
+        log("auto_send 健康（心跳 %.0fs 前，进程 %d）" % (age, len(pids)))
+
+
+def check_focus():
+    pids = list_py_pids("focus_workbuddy.py")
+    if not pids:
+        log("focus 热键掉线，拉起中")
+        if start_py(FOCUS):
+            log("focus 热键已拉起")
+        return
+    if len(pids) > 1:
+        log("focus 多实例(%d) → 清理到 1 个（解决 1409 热键占用）" % len(pids))
+        kill_pids(pids[1:])
+    else:
+        log("focus 健康（进程 1）")
 
 
 def main():
     log("=" * 50)
-    log("看门狗 v2 启动，检查间隔 %ds" % CHECK_INTERVAL)
+    log("看门狗 v3 启动（健康校验版），检查间隔 %ds，假死阈值 %ds" % (CHECK_INTERVAL, STALE_SEC))
     while True:
         try:
-            if not running_script("auto_send_voice.py"):
-                log("auto_send 掉线，拉起中")
-                if start_py(AUTO_SEND):
-                    log("auto_send 已拉起")
-            if not running_script("focus_workbuddy.py"):
-                log("focus 热键掉线，拉起中")
-                if start_py(FOCUS):
-                    log("focus 热键已拉起")
-            # RB 由开机自启任务负责（需提权，普通权限检测会误判，不在此处拉起）
+            check_auto_send()
+            check_focus()
+            # RB 由 G9N9N_RB_Boot 登录任务提权启动，不在此处拉起
         except Exception as e:
             log("看门狗异常: %s" % e)
         time.sleep(CHECK_INTERVAL)
