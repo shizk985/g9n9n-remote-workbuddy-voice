@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-语音键松开后自动发送 Enter（v6：Trae 4s 延迟 + 发送前后两次切回前台，避免焦点跑偏）。
-原理：tail Remote Buddy 日志的 "Voice session started/ended" 行。
+语音键松开后自动发送 Enter —— v7 稳定版（2026-12-10）
 
-- WorkBuddy 模式（默认）：松开语音键延迟 DELAY 秒后发一次 Enter。
-- Trae 模式（前台进程名含 Trae 时自动启用）：
-    按下语音键 -> 发 Alt+V 开始录音
-    松开语音键 -> 切回 Trae -> 发 Alt+V 停止录音
-    -> 等 4s 转写 -> 再切回 Trae -> 发 Enter 发送
-- 全局互斥量（Local 命名空间）：保证只有一个实例。
-- 时间戳去重：3 秒内只发一次。
-- 开关文件 FLAG_PATH 存在才发送。
-- 心跳日志每 10 秒一次。
+v6 的问题：无论语音按住多久，都固定等 4 秒就发 Enter。
+实测 56 次会话中 30% 按住超过 30 秒（最长 190 秒），Trae 转写根本来不及，
+Enter 发早了 -> 文字留在输入框没发出去，表现为"一阵好一阵坏"。
+
+v7 三项修复：
+1. 自适应等待：按本次语音按住时长动态计算等待时间
+   wait = clamp(WAIT_BASE + hold * WAIT_FACTOR, WAIT_MIN, WAIT_MAX)
+   短语音等 4 秒，长语音最多等 45 秒。
+2. 幂等补发：Trae 模式下连发 3 次 Enter（间隔 2.5 秒）。
+   Trae 输入框为空时按 Enter 不会发送消息，因此已成功后再补发是安全的；
+   但若第一次发早了，后面的补发就能赶上转写完成。
+3. 非阻塞状态机：补发排入队列、在主循环里按时间触发，
+   期间若检测到新的语音会话开始，立即清空队列，避免乱发。
+
+其他保持不变：Local 互斥量单实例、开关文件、心跳日志、窗口切回前台。
 """
 import ctypes
 import os
@@ -25,10 +30,20 @@ LOG_PATH = r"C:\Users\<用户名>\AppData\Roaming\RemoteBuddy\logs\app.log"
 FLAG_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.enable"
 STATE_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.log"
 LAST_SEND_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\last_send.time"
-DELAY = 1.5          # WorkBuddy：松开后等待文字上屏
-DELAY_TRAE = 4.0     # Trae：停止录音后等待转写文字上屏（Trae卡时需4s，2.5s实测发早了）
+
+# WorkBuddy：松开后固定等待（自带语音，上屏快，已长期验证稳定）
+DELAY_WB = 1.5
+
+# Trae：自适应等待参数（按按住时长动态计算）
+WAIT_BASE = 2.5       # 基础秒数
+WAIT_FACTOR = 0.35    # 每 1 秒语音增加的等待秒数
+WAIT_MIN = 4.0        # 最短等待
+WAIT_MAX = 45.0       # 最长等待（190 秒语音封顶）
+RETRY_TIMES = 3       # Trae 模式总共发几次 Enter（幂等补发）
+RETRY_GAP = 2.5       # 补发间隔秒数
+
 HEARTBEAT = 10
-DEDUP_WINDOW = 3.0
+DEDUP_WINDOW = 2.0
 
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
@@ -59,6 +74,13 @@ class INPUT(ctypes.Structure):
 user32 = ctypes.windll.user32
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+def log_state(msg):
+    try:
+        with open(STATE_PATH, "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg + "\n")
+    except Exception:
+        pass
+
 def foreground_title():
     try:
         hwnd = user32.GetForegroundWindow()
@@ -74,7 +96,7 @@ def foreground_process():
         hwnd = user32.GetForegroundWindow()
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        h = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFO
+        h = kernel32.OpenProcess(0x1000, False, pid.value)
         if not h:
             return ""
         buf = ctypes.create_unicode_buffer(512)
@@ -89,8 +111,8 @@ def is_trae():
     proc = foreground_process()
     return ("trae" in proc), os.path.basename(proc)
 
-def bring_trae_to_front():
-    """枚举窗口找到 Trae 主窗口并切到前台，返回是否成功"""
+def find_trae_windows():
+    """枚举所有 Trae 顶层窗口，返回 [(hwnd, 标题)]"""
     found = []
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def cb(hwnd, lparam):
@@ -104,21 +126,42 @@ def bring_trae_to_front():
             size = wintypes.DWORD(512)
             if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
                 if "trae" in os.path.basename(buf.value).lower():
-                    found.append(hwnd)
+                    tbuf = ctypes.create_unicode_buffer(256)
+                    user32.GetWindowTextW(hwnd, tbuf, 256)
+                    found.append((hwnd, tbuf.value))
             kernel32.CloseHandle(h)
         return True
     try:
         user32.EnumWindows(WNDENUMPROC(cb), 0)
     except Exception:
+        pass
+    return found
+
+def bring_hwnd_to_front(hwnd):
+    if not hwnd or not user32.IsWindow(hwnd):
         return False
-    if not found:
+    try:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+        return user32.GetForegroundWindow() == hwnd
+    except Exception:
         return False
-    hwnd = found[0]
-    if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    user32.SetForegroundWindow(hwnd)
-    user32.BringWindowToTop(hwnd)
-    return user32.GetForegroundWindow() == hwnd
+
+def bring_trae_to_front():
+    """优先切回会话锁定的窗口；否则取当前前台的 Trae 窗口；再否则枚举第一个"""
+    windows = find_trae_windows()
+    if not windows:
+        return False, "no-trae-window"
+    fg = user32.GetForegroundWindow()
+    # 前台已经是 Trae 窗口：保持不动
+    for hwnd, _ in windows:
+        if hwnd == fg:
+            return True, "already-front"
+    # 否则切到第一个可见 Trae 窗口
+    ok = bring_hwnd_to_front(windows[0][0])
+    return ok, ("switched" if ok else "switch-failed")
 
 def send_key(vk, up=False):
     inp = INPUT()
@@ -131,7 +174,7 @@ def send_enter():
     return (send_key(VK_RETURN, False), send_key(VK_RETURN, True))
 
 def send_alt_v():
-    """点击 Alt+V（Trae 语音转录开关）"""
+    """点击 Alt+V（Trae 语音转录开关，toggle）"""
     r1 = send_key(VK_MENU, False)
     time.sleep(0.04)
     r2 = send_key(VK_V, False)
@@ -140,28 +183,6 @@ def send_alt_v():
     time.sleep(0.04)
     r4 = send_key(VK_MENU, True)
     return (r1, r2, r3, r4)
-
-def log_state(msg):
-    try:
-        with open(STATE_PATH, "a", encoding="utf-8") as f:
-            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg + "\n")
-    except Exception:
-        pass
-
-def can_send_now():
-    try:
-        now = time.time()
-        try:
-            last = float(open(LAST_SEND_PATH, encoding="utf-8").read().strip())
-        except Exception:
-            last = 0.0
-        if now - last < DEDUP_WINDOW:
-            return False
-        with open(LAST_SEND_PATH, "w", encoding="utf-8") as f:
-            f.write(str(now))
-        return True
-    except Exception:
-        return True
 
 def open_at_end():
     f = open(LOG_PATH, "r", encoding="utf-8", errors="replace")
@@ -172,10 +193,12 @@ def main():
     kernel32.CreateMutexW(None, False, "Local\\WorkBuddyAutoSendVoice_v5")
     err = ctypes.get_last_error()
     if err == 183:
-        log_state("已有 v5 实例在运行，本实例退出")
+        log_state("已有实例在运行，本实例退出")
         return
 
-    log_state("auto-send 启动 v6（WorkBuddy+Trae 双模式，发送前切回前台），延迟 %.1fs/%.1fs" % (DELAY, DELAY_TRAE))
+    log_state("=" * 60)
+    log_state("auto-send 启动 v7 | WorkBuddy 固定 %.1fs | Trae 自适应 %.1f+%.2f*hold (%.1f~%.1fs) | 补发 %d 次/%0.1fs"
+              % (DELAY_WB, WAIT_BASE, WAIT_FACTOR, WAIT_MIN, WAIT_MAX, RETRY_TIMES, RETRY_GAP))
     try:
         f = open_at_end()
     except Exception as e:
@@ -183,12 +206,20 @@ def main():
         return
 
     last_beat = time.time()
-    trae_active = False   # 本次语音会话是否处于 Trae 模式
+    session_active = False       # 是否处于一次语音会话中
+    session_trae = False         # 本次会话是否为 Trae 模式
+    session_start = 0.0
+    pending_sends = []           # [{"due": 时间戳, "tag": 描述}]
+    last_ended_key = ""          # 会话去重
+
     while True:
         try:
-            if time.time() - last_beat >= HEARTBEAT:
-                log_state("心跳：运行中，开关=%s" % ("开" if os.path.exists(FLAG_PATH) else "关"))
-                last_beat = time.time()
+            now = time.time()
+
+            if now - last_beat >= HEARTBEAT:
+                log_state("心跳：运行中，开关=%s，待发送队列=%d"
+                          % ("开" if os.path.exists(FLAG_PATH) else "关", len(pending_sends)))
+                last_beat = now
 
             line = f.readline()
             if not line:
@@ -198,45 +229,76 @@ def main():
                         f = open_at_end()
                 except Exception:
                     pass
-                time.sleep(0.2)
-                continue
 
-            if "Voice session started" in line and "LAlt" in line:
-                trae_active, proc = is_trae()
-                if trae_active:
-                    time.sleep(0.3)
-                    r = send_alt_v()
-                    log_state("Trae 模式：按下语音键，已发 Alt+V 开始录音 | 进程=%s | 返回=%s" % (proc, r))
-                else:
-                    log_state("WorkBuddy 模式：前台=%s" % proc)
+            if line:
+                if "Voice session started" in line and "LAlt" in line:
+                    # 新会话开始：清空未发的补发队列，避免把上一句发到这一句里
+                    if pending_sends:
+                        log_state("检测到新会话，清空 %d 个待发 Enter" % len(pending_sends))
+                        pending_sends = []
+                    session_active = True
+                    session_start = now
+                    session_trae, proc = is_trae()
+                    if session_trae:
+                        time.sleep(0.3)
+                        brought, how = bring_trae_to_front()
+                        r = send_alt_v()
+                        log_state("Trae 会话开始 | 进程=%s | 切前台=%s(%s) | Alt+V 返回=%s"
+                                  % (proc, brought, how, r))
+                    else:
+                        log_state("WorkBuddy 会话开始 | 前台=%s" % proc)
 
-            if "Voice session ended" in line and "LAlt" in line:
-                if not os.path.exists(FLAG_PATH):
-                    log_state("开关关闭，跳过发送")
-                    trae_active = False
-                    continue
-                if trae_active:
-                    time.sleep(0.3)
-                    # 发送前把 Trae 切回前台，避免焦点跑偏导致 Alt+V/Enter 发错窗口
-                    brought = bring_trae_to_front()
-                    r = send_alt_v()
-                    log_state("Trae 模式：松开语音键，已发 Alt+V 停止录音 | 切回Trae=%s | 返回=%s" % (brought, r))
-                    trae_active = False
-                    time.sleep(DELAY_TRAE)
-                    # 等待转写期间焦点可能又跑偏，发 Enter 前再切一次
-                    brought2 = bring_trae_to_front()
-                    log_state("Trae 模式：发 Enter 前二次确认前台 | 切回Trae=%s | 前台=%s" % (brought2, foreground_title()))
-                else:
-                    time.sleep(DELAY)
-                if not os.path.exists(FLAG_PATH):
-                    log_state("延迟内开关被关闭，跳过发送")
-                    continue
-                if not can_send_now():
-                    log_state("去重：3秒内已发过，跳过")
-                    continue
-                title = foreground_title()
-                sent = send_enter()
-                log_state("已发送 Enter | 前台窗口=%s | SendInput返回=%s" % (title, sent))
+                elif "Voice session ended" in line and "LAlt" in line:
+                    key = line.strip()
+                    if key == last_ended_key:
+                        continue
+                    last_ended_key = key
+                    if not session_active:
+                        # 脚本启动时RB日志正好有结束行，忽略孤立结束事件
+                        log_state("忽略孤立会话结束事件")
+                        continue
+                    session_active = False
+                    hold = now - session_start
+
+                    if not os.path.exists(FLAG_PATH):
+                        log_state("开关关闭，跳过发送 | 按住%.1fs" % hold)
+                        continue
+
+                    if session_trae:
+                        brought, how = bring_trae_to_front()
+                        r = send_alt_v()   # 停止录音
+                        wait = min(max(WAIT_BASE + hold * WAIT_FACTOR, WAIT_MIN), WAIT_MAX)
+                        log_state("Trae 会话结束 | 按住%.1fs | 自适应等待%.1fs | 切前台=%s(%s) | 停止Alt+V=%s"
+                                  % (hold, wait, brought, how, r))
+                        # 排入幂等补发队列：wait, wait+gap, wait+2*gap
+                        for i in range(RETRY_TIMES):
+                            pending_sends.append({
+                                "due": now + wait + i * RETRY_GAP,
+                                "tag": "Trae 第%d/%d次" % (i + 1, RETRY_TIMES),
+                            })
+                    else:
+                        log_state("WorkBuddy 会话结束 | 按住%.1fs | %.1fs 后发送" % (hold, DELAY_WB))
+                        pending_sends.append({"due": now + DELAY_WB, "tag": "WorkBuddy"})
+
+            # 处理到点的发送（非阻塞）
+            if pending_sends:
+                due_now = [p for p in pending_sends if now >= p["due"]]
+                for p in due_now:
+                    if not os.path.exists(FLAG_PATH):
+                        log_state("待发期间开关被关闭，清空队列")
+                        pending_sends = []
+                        break
+                    if "Trae" in p["tag"]:
+                        brought, how = bring_trae_to_front()
+                        log_state("补发 %s | 切前台=%s(%s) | 前台窗口=%s"
+                                  % (p["tag"], brought, how, foreground_title()))
+                    sent = send_enter()
+                    log_state("已发送 Enter [%s] | 前台窗口=%s | SendInput返回=%s"
+                              % (p["tag"], foreground_title(), sent))
+                    pending_sends.remove(p)
+
+            time.sleep(0.1)
+
         except Exception as e:
             log_state("异常（已忽略继续）: %s" % e)
             try:

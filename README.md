@@ -72,6 +72,13 @@ Required software:
 
 ## Changelog
 
+**v2.3 (2026-12-10)** — Stability fix for Trae "works sometimes, fails sometimes":
+- **Adaptive wait** replaces the fixed 4 s delay: `wait = clamp(2.5 + hold × 0.35, 4, 45) s`. Root cause: 30% of voice sessions last >30 s (max 190 s), so a fixed 4 s sends Enter before Trae finishes transcription.
+- **Idempotent retry**: 3× Enter at 2.5 s intervals (Enter on an empty Trae input is a no-op, so extra presses are safe).
+- **Non-blocking state machine**: retries are queued; a new voice session clears pending sends.
+- **Watchdog + autostart**: `scripts/watchdog.py` self-heals the two helper scripts every 120 s; scheduled tasks restore them on logon.
+- Full write-up: `docs/Trae自动发送稳定性方案_v7_20261210.md`.
+
 **v2.2 (2026-12-10)** — English README + keyword-rich repo metadata; auto-send script upgraded to **v6**:
 - Trae mode waits **4.0 s** for transcription (2.5 s sent too early when Trae was laggy).
 - Before releasing Alt+V and before pressing Enter, the script now **re-focuses the Trae window** twice to prevent focus drift from sending keys to the wrong app.
