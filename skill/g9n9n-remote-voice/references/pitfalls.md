@@ -243,3 +243,18 @@ HidDeviceReader started successfully
 3. `start_py()` 启动 pythonw 用 `DETACHED_PROCESS`，并同样传隐藏 startupinfo；若看门狗被人用 `python.exe` 启动，自动换成同目录 `pythonw.exe`，避免子脚本继承控制台。
 4. 排查口诀：**pythonw 拉起任何 cmd / powershell / wmic / tasklist 都要显式隐藏窗口**，否则必然弹控制台。
 5. v3.1 顺带把 `PY`/`ROOT` 改为 `sys.executable` + `__file__` 推导，去掉本机硬编码路径，本机/skill/共享盘/GitHub 所有副本内容一致，不需要占位符。
+
+---
+
+## 坑 21：补发窗口不够长 —— Trae 卡顿时转写超过兜底窗口，文字留框需手动发送
+
+**现象**：脚本日志显示 3 次 Enter 全部发出、`SendInput=(1,1)`、前台正确，但 Trae 里文字上屏后没发送，用户手动按 OK 才发出去。多发生在 Trae 刚重启 / 卡顿、语音较长时。
+
+**根因**：v7 补发 3 次 × 2.5s，从自适应等待起算，兜底窗口只覆盖"停止录音后 ~11 秒"。Trae 转写耗时与卡顿程度相关，实测 10.7s 语音在卡顿时转写超过 11s —— 3 次 Enter 全部落空，转写完成后再无补发。
+
+**结论 / v8 修复**：
+1. `WAIT_FACTOR` 0.35 → 0.5：首次等待更贴近转写完成（10.7s 语音 6.2s → 7.8s）。
+2. `RETRY_TIMES` 3 → 6、`RETRY_GAP` 2.5 → 3.0：兜底窗口拉长到"停止后 ~28s"。发送成功后输入框已清空，后续补发落空无害，所以加大补发是安全的。
+3. 参数调整必须**重启脚本进程**才生效；而脚本进程常是提权（HIGHEST）的，普通权限杀不掉（"拒绝访问"）。解决方案：**看门狗运维指令文件** `watchdog.task`（与脚本同目录）——普通权限写入 `restart auto_send` / `restart focus` / `restart all`，看门狗（任务计划 HIGHEST）每轮开头读取执行后删除，强杀+重启无需 UAC。
+4. 排查口诀：看到"Enter 全发出但不发送"，先对比「按住时长 + 自适应等待 + 补发截止时间」与实际转写耗时——补发窗口盖不住转写时长就调大 `RETRY_TIMES`/`RETRY_GAP`。
+5. `auto_send_voice.py` v8 起路径同样自 `__file__`/`APPDATA` 推导，副本免占位符。
