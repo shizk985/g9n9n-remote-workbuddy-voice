@@ -228,3 +228,18 @@ HidDeviceReader started successfully
 1. `watchdog.py` v3 改为检查 `auto_send.log` 最后一条心跳时间戳：超过 45s（心跳间隔 10s 的 4 倍余量）无更新即判假死，强杀全部实例后重启。
 2. focus 日志是事件驱动（非周期心跳），改用多实例检测：实例数 >1 时清理到 1 个（顺带解决 Ctrl+Alt+Q 的 1409 热键占用）。
 3. 开机自启必须覆盖两个任务：`G9N9N_Watchdog`（看门狗，AtLogOn/HIGHEST）和 `G9N9N_RB_Boot`（Remote Buddy，AtLogOn/HIGHEST）。
+
+---
+
+## 坑 20：看门狗每轮体检弹出蓝色 PowerShell 窗口
+
+**现象**：桌面每隔约 2 分钟闪出一个蓝色命令行（PowerShell）窗口，一闪而过；但功能完全正常，语音输入、自动发送、按键都没问题，日志里两个脚本也都健康。用户容易误以为"还有没弄完的进程 / 一直在轮询装东西"。
+
+**根因**：看门狗由 `pythonw.exe` 运行（GUI 子系统，自身无控制台）。它用 `subprocess.run(["powershell.exe", ...])` 查进程时，powershell 是**控制台子系统**程序，Windows 默认会为这个子进程新建一个【可见】控制台窗口。v3 每轮检查调用 2 次 powershell（auto_send、focus 各一次），于是每 2 分钟弹 2 个蓝窗口。`watchdog.log` 每轮两行时间戳间隔 1~2 秒，正是两个 powershell 的耗时，可据此确认是轮询体检而非残留任务。
+
+**结论 / v3.1 修复**：
+1. 所有 powershell 调用加 `creationflags=CREATE_NO_WINDOW`（`0x08000000`），并叠加 `STARTUPINFO.dwFlags |= STARTF_USESHOWWINDOW` + `wShowWindow=SW_HIDE` + `-WindowStyle Hidden` 三重保险。
+2. 每轮两次查询合并为一次 `list_pids()`（一次拿两个脚本 PID），后台子进程数与弹窗点减半；日志里两行检查从"间隔 1~2 秒"变成"同一秒完成"，可用来验证生效。
+3. `start_py()` 启动 pythonw 用 `DETACHED_PROCESS`，并同样传隐藏 startupinfo；若看门狗被人用 `python.exe` 启动，自动换成同目录 `pythonw.exe`，避免子脚本继承控制台。
+4. 排查口诀：**pythonw 拉起任何 cmd / powershell / wmic / tasklist 都要显式隐藏窗口**，否则必然弹控制台。
+5. v3.1 顺带把 `PY`/`ROOT` 改为 `sys.executable` + `__file__` 推导，去掉本机硬编码路径，本机/skill/共享盘/GitHub 所有副本内容一致，不需要占位符。
