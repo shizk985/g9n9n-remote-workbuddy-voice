@@ -189,11 +189,50 @@ def check_focus(pids):
         log("focus 健康（进程 1）")
 
 
+# ---- 运维指令文件（v3.1 新增）----
+# 普通权限进程（如 AI 助手）无法强杀提权脚本进程，但可以写本文件；
+# 看门狗（任务计划 HIGHEST）每轮开头读取并执行，然后删除指令文件。
+# 支持的指令（不区分大小写）：restart auto_send / restart focus / restart all
+TASK_FILE = os.path.join(ROOT, "watchdog.task")
+
+
+def run_tasks():
+    try:
+        with open(TASK_FILE, "r", encoding="utf-8") as f:
+            cmd = f.read().strip().lower()
+    except Exception:
+        return
+    if not cmd:
+        return
+    try:
+        os.remove(TASK_FILE)
+    except Exception:
+        pass
+    log("收到运维指令: %s" % cmd)
+    if cmd in ("restart auto_send", "restart all"):
+        a_pids, _f = list_pids()
+        if a_pids:
+            log("指令：强杀 auto_send %s" % a_pids)
+            kill_pids(a_pids)
+            time.sleep(1)
+        if start_py(AUTO_SEND):
+            log("指令：auto_send 已重启")
+    if cmd in ("restart focus", "restart all"):
+        _a, f_pids = list_pids()
+        if f_pids:
+            log("指令：强杀 focus %s" % f_pids)
+            kill_pids(f_pids)
+            time.sleep(1)
+        if start_py(FOCUS):
+            log("指令：focus 已重启")
+
+
 def main():
     log("=" * 50)
-    log("看门狗 v3.1 启动（健康校验 + 无弹窗），检查间隔 %ds，假死阈值 %ds" % (CHECK_INTERVAL, STALE_SEC))
+    log("看门狗 v3.1 启动（健康校验 + 无弹窗 + 运维指令），检查间隔 %ds，假死阈值 %ds" % (CHECK_INTERVAL, STALE_SEC))
     while True:
         try:
+            run_tasks()
             a_pids, f_pids = list_pids()
             check_auto_send(a_pids)
             check_focus(f_pids)
