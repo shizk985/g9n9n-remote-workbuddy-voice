@@ -105,22 +105,22 @@ ETW bound ... protocol=GoogleG9N9N, hidVersion=0110
 
 ## Trae 模式配置
 
-Trae 语音是**点击切换式**（Alt+V 点一下开始、再点一下停止），遥控器是按住式。`auto_send_voice.py` v7 已内置转换：
+Trae 语音是**点击切换式**（Alt+V 点一下开始、再点一下停止），遥控器是按住式。`auto_send_voice.py` v8 已内置转换：
 
 - 监听 `Voice session started`：前台进程名含 `trae` → 切回 Trae → 自动发 Alt+V 开始录音
 - 监听 `Voice session ended`：切回 Trae → 发 Alt+V 停止 → **自适应等待转写** → 幂等补发 Enter
 - 前台是 WorkBuddy 时走原逻辑（1.5s → Enter），两者自动切换
 
 **v7 关键机制（解决"一阵好一阵坏"）**：
-- **自适应等待**：`wait = clamp(2.5 + 按住秒数 × 0.35, 4, 45)`。固定 4s 覆盖不了长语音（实测 30% 会话按住 >30s，最长 190s），v7 按语音长度动态等待。
-- **幂等补发**：Trae 模式连发 3 次 Enter（间隔 2.5s）。Trae 空输入框按 Enter 不发送，所以第一次成功后补发无害；第一次发早了则后续补发兜底。
+- **自适应等待**：`wait = clamp(2.5 + 按住秒数 × 0.5, 4, 45)`。固定 4s 覆盖不了长语音（实测 30% 会话按住 >30s，最长 190s），v7 起按语音长度动态等待；v8 把系数从 0.35 提到 0.5，首次等待更贴近 Trae 实际转写完成时间。
+- **幂等补发**：Trae 模式连发 6 次 Enter（间隔 3.0s，v7 为 3 次/2.5s）。Trae 空输入框按 Enter 不发送，所以第一次成功后补发无害；第一次发早了则后续补发兜底。v8 把兜底窗口从"停止后 ~11s"拉长到"停止后 ~28s"——实测 Trae 卡顿时转写可超过 11s，3 次补发全落空、文字留在输入框需手动发送。
 - **非阻塞状态机**：补发排队按时间触发，期间若有新会话开始则清空队列，避免乱发。
 - **看门狗**：`scripts/watchdog.py` v3.1 每 120s 检查自动发送/切窗口热键脚本：掉线拉起，**假死强杀重启**（auto_send 日志超过 45s 无心跳即判假死），多实例自动清理到 1 个；配合开机自启任务实现免维护。看门狗自身必须由任务计划启动（`Start-ScheduledTask`），勿用普通 `pythonw` 直启。v3.1 已给所有 powershell 子进程加 `CREATE_NO_WINDOW`，**轮询时不再弹蓝色命令行窗口**（见坑 20）；路径由 `__file__` / `sys.executable` 推导，副本无需占位符。
 
 注意：
 - Trae 快捷键默认 Alt+V（设置→通用可改）；进程名 `Trae CN.exe`。
 - Trae 麦克风也需指向 CABLE Output（系统默认已是即可）。
-- 若仍偶发失败，看 `auto_send.log` 的「自适应等待 X.Xs」：不够就调大 `WAIT_FACTOR`（默认 0.35）或 `RETRY_TIMES`（默认 3）。
+- 若仍偶发失败，看 `auto_send.log` 的「自适应等待 X.Xs」：不够就调大 `WAIT_FACTOR`（默认 0.5）或 `RETRY_TIMES`（默认 6）。
 
 ## Power 键秒切方案（推荐，替代 OpenWorkBuddy）
 
@@ -153,8 +153,8 @@ RB 内置的 `OpenWorkBuddy` 走进程启动，慢且可能弹 UAC。秒切正�
 - `references/setup-guide.md`：从零配置的完整逐步指南（含软件下载、日志确认点、快捷键格式）
 - `references/pitfalls.md`：踩坑记录——每个坑的现象、根因、解法（**动手前必读**）
 - `references/troubleshooting.md`：故障排查速查表
-- `scripts/auto_send_voice.py`：自动发送脚本 v7（自适应等待 + 幂等补发 + 非阻塞状态机）
-- `scripts/watchdog.py`：健康看门狗 v3.1（每 120s 自愈自动发送/切窗口热键脚本，假死检测 + 多实例清理 + 无弹窗 + 路径自推导）
+- `scripts/auto_send_voice.py`：自动发送脚本 v8（自适应等待 0.5 系数 + 6 次幂等补发/3s + 非阻塞状态机；路径自 `__file__`/APPDATA 推导，副本免占位符）
+- `scripts/watchdog.py`：健康看门狗 v3.1（每 120s 自愈自动发送/切窗口热键脚本，假死检测 + 多实例清理 + 无弹窗 + 路径自推导 + **运维指令文件** `watchdog.task`：普通权限写入 `restart auto_send` / `restart focus` / `restart all`，看门狗以最高权限强杀并重启目标脚本，免去 UAC）
 - `scripts/focus_workbuddy.py`：Power 键秒切 WorkBuddy 的全局热键脚本（纯 ctypes）
 - `assets/config.example.json`：Remote Buddy 配置模板（实测最终按键布局，Power=秒切）
 - `assets/启动脚本/`：桌面启动/暂停/启用脚本模板（含秒切热键 + 提权重启 RB）
