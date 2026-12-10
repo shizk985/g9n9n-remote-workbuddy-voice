@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-语音键松开后自动发送 Enter —— v7 稳定版（2026-12-10）
+语音键松开后自动发送 Enter —— v8 稳定版（2026-12-10）
 
 v6 的问题：无论语音按住多久，都固定等 4 秒就发 Enter。
 实测 56 次会话中 30% 按住超过 30 秒（最长 190 秒），Trae 转写根本来不及，
 Enter 发早了 -> 文字留在输入框没发出去，表现为"一阵好一阵坏"。
 
-v7 三项修复：
-1. 自适应等待：按本次语音按住时长动态计算等待时间
-   wait = clamp(WAIT_BASE + hold * WAIT_FACTOR, WAIT_MIN, WAIT_MAX)
-   短语音等 4 秒，长语音最多等 45 秒。
-2. 幂等补发：Trae 模式下连发 3 次 Enter（间隔 2.5 秒）。
-   Trae 输入框为空时按 Enter 不会发送消息，因此已成功后再补发是安全的；
-   但若第一次发早了，后面的补发就能赶上转写完成。
-3. 非阻塞状态机：补发排入队列、在主循环里按时间触发，
-   期间若检测到新的语音会话开始，立即清空队列，避免乱发。
+v7 引入自适应等待 + 3 次幂等补发，但当晚 Trae 卡顿时仍有漏发：
+实测 10.7s 语音，v7 补发窗口只覆盖停止后约 11.2 秒，
+而 Trae（刚重启、卡顿）转写耗时超过 11 秒 —— 3 次 Enter 全部落空，
+文字留在输入框，用户仍需手动按 OK 发送。
+
+v8 两项调整（机制不变，只拉长兜底窗口）：
+1. WAIT_FACTOR 0.35 -> 0.5：首次等待更贴近转写完成时间
+   （10.7s 语音 6.2s -> 7.9s；15.2s 语音 7.8s -> 10.1s）。
+2. RETRY_TIMES 3 -> 6、RETRY_GAP 2.5s -> 3.0s：
+   补发窗口从"停止后 ~11s"拉长到"停止后 ~28s"，兜住 Trae 卡顿。
+   发送成功后输入框已清空，后续补发落空无害；新会话开始仍会清空队列。
 
 其他保持不变：Local 互斥量单实例、开关文件、心跳日志、窗口切回前台。
 """
@@ -24,23 +26,23 @@ import time
 import traceback
 from ctypes import wintypes
 
-# ===== 部署到新机器时，按实际情况修改下面 4 个路径 =====
-# LOG_PATH: 换成目标机器的用户名；其余 3 个换成脚本所在目录
-LOG_PATH = r"C:\Users\<用户名>\AppData\Roaming\RemoteBuddy\logs\app.log"
-FLAG_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.enable"
-STATE_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\auto_send.log"
-LAST_SEND_PATH = r"D:\WorkBuddyOutput\RemoteBuddy\last_send.time"
+# v8：路径从脚本自身位置推导，副本（skill/共享盘/GitHub）无需占位符即可运行
+ROOT = os.path.dirname(os.path.abspath(__file__))
+LOG_PATH = os.path.join(os.environ.get("APPDATA", ""), "RemoteBuddy", "logs", "app.log")
+FLAG_PATH = os.path.join(ROOT, "auto_send.enable")
+STATE_PATH = os.path.join(ROOT, "auto_send.log")
+LAST_SEND_PATH = os.path.join(ROOT, "last_send.time")
 
 # WorkBuddy：松开后固定等待（自带语音，上屏快，已长期验证稳定）
 DELAY_WB = 1.5
 
 # Trae：自适应等待参数（按按住时长动态计算）
 WAIT_BASE = 2.5       # 基础秒数
-WAIT_FACTOR = 0.35    # 每 1 秒语音增加的等待秒数
+WAIT_FACTOR = 0.5     # 每 1 秒语音增加的等待秒数（v8：0.35 -> 0.5）
 WAIT_MIN = 4.0        # 最短等待
 WAIT_MAX = 45.0       # 最长等待（190 秒语音封顶）
-RETRY_TIMES = 3       # Trae 模式总共发几次 Enter（幂等补发）
-RETRY_GAP = 2.5       # 补发间隔秒数
+RETRY_TIMES = 6       # Trae 模式总共发几次 Enter（v8：3 -> 6，兜住卡顿转写）
+RETRY_GAP = 3.0       # 补发间隔秒数（v8：2.5 -> 3.0）
 
 HEARTBEAT = 10
 DEDUP_WINDOW = 2.0
@@ -197,7 +199,7 @@ def main():
         return
 
     log_state("=" * 60)
-    log_state("auto-send 启动 v7 | WorkBuddy 固定 %.1fs | Trae 自适应 %.1f+%.2f*hold (%.1f~%.1fs) | 补发 %d 次/%0.1fs"
+    log_state("auto-send 启动 v8 | WorkBuddy 固定 %.1fs | Trae 自适应 %.1f+%.2f*hold (%.1f~%.1fs) | 补发 %d 次/%0.1fs"
               % (DELAY_WB, WAIT_BASE, WAIT_FACTOR, WAIT_MIN, WAIT_MAX, RETRY_TIMES, RETRY_GAP))
     try:
         f = open_at_end()
