@@ -72,6 +72,12 @@ Required software:
 
 ## Changelog
 
+**v2.5 (2026-12-10)** — No more flashing blue PowerShell windows during watchdog polling:
+- **Root cause**: the watchdog runs under `pythonw.exe` (GUI subsystem, no console). Each 120 s health check spawned two `powershell.exe` (console subsystem) children, and Windows creates a **visible console window** for each — so a blue window flashed every 2 minutes. Functionality was never affected; both helper scripts stayed healthy.
+- **Fix (watchdog v3.1)**: all PowerShell calls now use `CREATE_NO_WINDOW` + `STARTUPINFO(SW_HIDE)` + `-WindowStyle Hidden`; the two per-cycle queries are merged into one. Health check now completes within a single second.
+- **Portability**: `PY` and `ROOT` are derived from `sys.executable` and `__file__` instead of hard-coded local paths, so the same file works unchanged on any machine — no `<username>` placeholders to edit.
+- New pitfall entry: **#20 — flashing console windows from a pythonw parent**.
+
 **v2.4 (2026-12-10)** — 10× stability hardening, no UX change:
 - **Logon autostart for Remote Buddy**: fixed `G9N9N_RB_Boot` task trigger (was a 2027 dummy `Once` trigger → never started on reboot). Now `AtLogOn` + Highest. Reboot restores RB, watchdog, auto-send and hotkey automatically.
 - **Health-check watchdog v3**: no longer just counts processes. Detects a frozen `auto_send` by heartbeat staleness (auto_send.log idle >45 s → kill + restart) and cleans up duplicate instances (fixes Ctrl+Alt+Q 1409 hotkey conflict).
