@@ -1,18 +1,25 @@
 # -*- coding: utf-8 -*-
 """
-遥控器语音链路看门狗 —— 保证链路常驻且健康（v3，2026-12-10）
+遥控器语音链路看门狗 —— 保证链路常驻且健康（v3.1，2026-12-10）
 
 【重要】本脚本必须由 Windows 任务计划程序（G9N9N_Watchdog 任务）启动，
         不要从 AI 助手的临时对话会话里 pythonw 直接启动 —— 那样对话回合
         结束时系统会连同整组子进程一起清理，表现为"用一会儿就坏"。
         任务计划启动的进程挂在系统服务下，才真正常驻。
 
-v3 相比 v2.1 的改进（健康校验，不只数进程）：
-1. auto_send：检查 auto_send.log 最后心跳时间，超过 STALE_SEC 没更新即判定
-   假死，强杀所有实例后重启（进程在但不干活也能自愈）。
-2. focus：日志非周期心跳，改为检测实例数 >1 时清理多余的（解决 1409
-   热键占用），并保留最早的实例。
-3. 心跳日志写入 watchdog.log，便于外部确认看门狗本身活着。
+版本演进：
+v3   —— 健康校验（检查 auto_send.log 心跳时间戳，超 45s 判假死并强杀重启），
+        不只数进程；focus 多实例清理到 1 个（解决 1409 热键占用）。
+v3.1 —— 修复"每轮体检弹出蓝色 PowerShell 控制台窗口"：
+        1. _ps() 加 CREATE_NO_WINDOW + STARTUPINFO(SW_HIDE) + -WindowStyle Hidden。
+           根因：pythonw.exe 是 GUI 子系统程序（自身无控制台），它启动
+           powershell.exe（控制台子系统）时，Windows 默认会给子进程新建一个
+           【可见】控制台窗口，于是每 2 分钟闪出蓝色页面。
+        2. 每轮两次 powershell 查询合并为一次（list_pids 一次拿两个脚本的
+           PID），后台开销与弹窗点都减半。
+        3. 路径从 __file__ 推导、解释器用 sys.executable，去掉本机硬编码，
+           所有副本（本机/skill/共享盘/GitHub）内容一致，无需占位符。
+        功能逻辑与 v3 完全一致，语音延迟、触发方式、补发策略均未改动。
 
 检测统一用 PowerShell Get-CimInstance（能看见提权进程，tasklist 在受限上下文会漏报）。
 RB 由 G9N9N_RB_Boot 登录任务负责提权启动，看门狗不碰。
@@ -20,19 +27,45 @@ RB 由 G9N9N_RB_Boot 登录任务负责提权启动，看门狗不碰。
 import os
 import re
 import subprocess
+import sys
 import time
 from datetime import datetime
 
 CHECK_INTERVAL = 120  # 秒
 STALE_SEC = 45        # auto_send 日志超过此秒数无心跳 → 假死
-PY = r"C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\pythonw.exe"
-ROOT = r"D:\WorkBuddyOutput\RemoteBuddy"
-AUTO_SEND = ROOT + r"\auto_send_voice.py"
-FOCUS = ROOT + r"\focus_workbuddy.py"
-AUTO_SEND_LOG = ROOT + r"\auto_send.log"
-LOG = ROOT + r"\watchdog.log"
+
+# v3.1：路径从脚本自身位置推导，不再硬编码本机用户名/盘符。
+# 好处：本机、skill 包、共享盘、GitHub 上的副本内容可以完全一致，
+#       不需要占位符，也不会再把"模板版"误覆盖回本机导致日志读不到。
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PY = sys.executable
+# 若被人用 python.exe（带控制台）启动，自动换成同目录的 pythonw.exe，
+# 否则拉起的子脚本会继承控制台并弹窗。
+if os.path.basename(PY).lower() == "python.exe":
+    _pw = os.path.join(os.path.dirname(PY), "pythonw.exe")
+    if os.path.exists(_pw):
+        PY = _pw
+
+AUTO_SEND = os.path.join(ROOT, "auto_send_voice.py")
+FOCUS = os.path.join(ROOT, "focus_workbuddy.py")
+AUTO_SEND_LOG = os.path.join(ROOT, "auto_send.log")
+LOG = os.path.join(ROOT, "watchdog.log")
 
 TS_RE = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]")
+
+# ---- 隐藏控制台窗口（v3.1 核心修复）----
+# CREATE_NO_WINDOW：控制台子进程不创建任何窗口（Windows 专用，0x08000000）
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+STARTF_USESHOWWINDOW = getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+SW_HIDE = 0
+
+
+def _hidden_startupinfo():
+    """让子进程的窗口默认隐藏（双保险，配合 CREATE_NO_WINDOW）"""
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= STARTF_USESHOWWINDOW
+    si.wShowWindow = SW_HIDE
+    return si
 
 
 def log(msg):
@@ -44,28 +77,41 @@ def log(msg):
 
 
 def _ps(query):
+    """执行一段 PowerShell 查询，且【绝不】弹出可见控制台窗口"""
     try:
         r = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", query],
-            capture_output=True, text=True, timeout=25
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-WindowStyle", "Hidden", "-Command", query],
+            capture_output=True, text=True, timeout=25,
+            creationflags=CREATE_NO_WINDOW,
+            startupinfo=_hidden_startupinfo(),
         )
         return r.stdout.strip()
     except Exception:
         return ""
 
 
-def list_py_pids(script_name):
-    """返回命令行含 script_name 的 pythonw 进程 PID 列表（按启动时间升序）"""
-    q = ("Get-CimInstance Win32_Process | Where-Object { "
-         "$_.Name -eq 'pythonw.exe' -and $_.CommandLine -like '*%s*' } | "
-         "Sort-Object CreationDate | ForEach-Object { $_.ProcessId }" % script_name)
+def list_pids():
+    """一次查询同时返回 (auto_send PIDs, focus PIDs)，按启动时间升序。
+
+    v3 每轮要跑两次 _ps（两个脚本各一次），v3.1 合并为一次，
+    后台子进程数与潜在弹窗点都减半。
+    """
+    q = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'pythonw.exe' } | "
+         "Sort-Object CreationDate | ForEach-Object { "
+         "if ($_.CommandLine -like '*auto_send_voice.py*') { 'A ' + $_.ProcessId } "
+         "elseif ($_.CommandLine -like '*focus_workbuddy.py*') { 'F ' + $_.ProcessId } }")
     out = _ps(q)
-    pids = []
+    a_pids, f_pids = [], []
     for line in out.splitlines():
-        line = line.strip()
-        if line.isdigit():
-            pids.append(int(line))
-    return pids
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            pid = int(parts[1])
+            if parts[0] == "A":
+                a_pids.append(pid)
+            elif parts[0] == "F":
+                f_pids.append(pid)
+    return a_pids, f_pids
 
 
 def log_age_sec(path):
@@ -94,16 +140,18 @@ def kill_pids(pids):
 
 def start_py(script):
     try:
+        # DETACHED_PROCESS 已保证 pythonw 子进程不继承/创建控制台；
+        # 启动目标本身是无窗口的 pythonw.exe，故不会弹窗。
         subprocess.Popen([PY, "-u", script],
-                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                         startupinfo=_hidden_startupinfo())
         return True
     except Exception as e:
         log("启动失败 %s: %s" % (os.path.basename(script), e))
         return False
 
 
-def check_auto_send():
-    pids = list_py_pids("auto_send_voice.py")
+def check_auto_send(pids):
     if not pids:
         log("auto_send 掉线，拉起中")
         if start_py(AUTO_SEND):
@@ -128,8 +176,7 @@ def check_auto_send():
         log("auto_send 健康（心跳 %.0fs 前，进程 %d）" % (age, len(pids)))
 
 
-def check_focus():
-    pids = list_py_pids("focus_workbuddy.py")
+def check_focus(pids):
     if not pids:
         log("focus 热键掉线，拉起中")
         if start_py(FOCUS):
@@ -144,11 +191,12 @@ def check_focus():
 
 def main():
     log("=" * 50)
-    log("看门狗 v3 启动（健康校验版），检查间隔 %ds，假死阈值 %ds" % (CHECK_INTERVAL, STALE_SEC))
+    log("看门狗 v3.1 启动（健康校验 + 无弹窗），检查间隔 %ds，假死阈值 %ds" % (CHECK_INTERVAL, STALE_SEC))
     while True:
         try:
-            check_auto_send()
-            check_focus()
+            a_pids, f_pids = list_pids()
+            check_auto_send(a_pids)
+            check_focus(f_pids)
             # RB 由 G9N9N_RB_Boot 登录任务提权启动，不在此处拉起
         except Exception as e:
             log("看门狗异常: %s" % e)
