@@ -72,6 +72,11 @@ Required software:
 
 ## Changelog
 
+**v2.4 (2026-12-10)** — 10× stability hardening, no UX change:
+- **Logon autostart for Remote Buddy**: fixed `G9N9N_RB_Boot` task trigger (was a 2027 dummy `Once` trigger → never started on reboot). Now `AtLogOn` + Highest. Reboot restores RB, watchdog, auto-send and hotkey automatically.
+- **Health-check watchdog v3**: no longer just counts processes. Detects a frozen `auto_send` by heartbeat staleness (auto_send.log idle >45 s → kill + restart) and cleans up duplicate instances (fixes Ctrl+Alt+Q 1409 hotkey conflict).
+- **No session-coupling**: all scripts must be launched via Task Scheduler (`Start-ScheduledTask`), never from a temporary shell — a shell exit kills the whole process group (root cause of "works for an hour then breaks"). The one-click desktop script and docs were updated accordingly.
+
 **v2.3 (2026-12-10)** — Stability fix for Trae "works sometimes, fails sometimes":
 - **Adaptive wait** replaces the fixed 4 s delay: `wait = clamp(2.5 + hold × 0.35, 4, 45) s`. Root cause: 30% of voice sessions last >30 s (max 190 s), so a fixed 4 s sends Enter before Trae finishes transcription.
 - **Idempotent retry**: 3× Enter at 2.5 s intervals (Enter on an empty Trae input is a no-op, so extra presses are safe).
