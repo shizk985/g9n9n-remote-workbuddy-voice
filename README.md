@@ -72,6 +72,14 @@ Required software:
 
 ## Changelog
 
+**v2.6 (2026-12-10)** — Longer retry window for laggy Trae transcription + remote service commands:
+- **Symptom**: Enter was sent 3× successfully (logs confirmed), but Trae still didn't send — text stayed in the input box until the user pressed Enter manually. Happened with longer speech while Trae was laggy.
+- **Root cause**: v7's retry window only covered ~11 s after recording stops; a 10.7 s utterance on a laggy Trae took longer than 11 s to transcribe, so all 3 Enter presses landed before the text appeared.
+- **Fix (auto-send v8)**: `WAIT_FACTOR` 0.35→0.5 and retry 3×/2.5 s → **6×/3.0 s**, extending the safety window to ~28 s. Extra presses are harmless once the input box is empty.
+- **Watchdog service commands**: a new `watchdog.task` file lets a non-elevated process request `restart auto_send` / `restart focus` / `restart all`; the elevated watchdog executes it (kill + restart) with no UAC prompt — parameter changes now take effect without manual elevation.
+- Both scripts now derive paths from `__file__` / `APPDATA` — no `<username>` placeholders in any copy.
+- New pitfall entry: **#21 — retry window vs. transcription time**.
+
 **v2.5 (2026-12-10)** — No more flashing blue PowerShell windows during watchdog polling:
 - **Root cause**: the watchdog runs under `pythonw.exe` (GUI subsystem, no console). Each 120 s health check spawned two `powershell.exe` (console subsystem) children, and Windows creates a **visible console window** for each — so a blue window flashed every 2 minutes. Functionality was never affected; both helper scripts stayed healthy.
 - **Fix (watchdog v3.1)**: all PowerShell calls now use `CREATE_NO_WINDOW` + `STARTUPINFO(SW_HIDE)` + `-WindowStyle Hidden`; the two per-cycle queries are merged into one. Health check now completes within a single second.
