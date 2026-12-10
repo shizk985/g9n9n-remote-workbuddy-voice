@@ -196,3 +196,35 @@ HidDeviceReader started successfully
 2. `scripts/watchdog.py` 每 120s 检查自动发送和切窗口热键脚本，掉线自动拉起。
 3. 桌面「一键启动遥控器语音.cmd」整合：开开关文件 → 启看门狗 → 提权重启 RB。
 4. 看门狗不负责拉起 RB（普通权限检测提权进程会误判），RB 交给开机自启任务。
+5. **RB 自启任务触发器必须是 AtLogOn**：`setup_autostart.ps1` 里 `G9N9N_RB_Boot` 若设成 `-Once -At (Get-Date).AddDays(365)`（假触发器）等于永不开机启动。曾因这个 bug 导致每次重启都要手动双击。2026-12-10 已修为 `-AtLogOn`。`setup_autostart.ps1` 会跳过已正确的任务，只修错的那个，不会中断正在跑的看门狗。
+
+---
+
+## 坑 18：脚本从临时会话启动 → 对话结束就被整组清理（"一阵好一阵坏"真凶）
+
+**现象**：助手帮你把脚本启动好后当下能用，过几十分钟/一小时再看，Trae 语音对话框又打不开了；但 WorkBuddy 语音一直正常。重启脚本又好，过会儿又坏。
+
+**根因**：如果脚本由 AI 助手的临时 shell（如工具会话父进程）用 `pythonw` 启动，父进程退出时系统会连同其整组子进程一起清理。助手每轮对话的临时 shell 结束后，auto_send / focus / watchdog 全被杀。而 Remote Buddy 是用户从桌面（explorer）启动的，父进程不同，能常驻——所以 WorkBuddy 语音（靠 RB 直接发 LAlt）始终正常，只有 Trae（靠 auto_send 脚本发 Alt+V）反复失效。
+
+**铁证**：
+- auto_send.log 心跳、watchdog.log 同时停在同一时刻（如 15:37），正好是对话回合结束点。
+- 检查进程父进程：`Get-CimInstance Win32_Process` 看 pythonw 的 ParentProcessId，若父进程是已退出的临时 shell（状态 gone），即中招。
+
+**结论 / 正确做法**：
+1. 看门狗必须由 **Windows 任务计划程序**的 `G9N9N_Watchdog` 任务启动（AtLogOn 触发、HIGHEST 权限），进程挂在系统服务下，不受对话会话影响。
+2. 需要立即恢复时：用 `Start-ScheduledTask -TaskName G9N9N_Watchdog`（而非 `Start-Process pythonw`）。看门狗会每 120s 自动拉起 auto_send 和 focus。
+3. 不要信任"我在日志里看到心跳"就以为稳了——要看父进程是不是系统级进程。
+4. 验证常驻：连续几次 `Get-CimInstance Win32_Process | Where Name=pythonw` 看 PID 是否稳定；或隔一个对话回合再查日志是否还在写。
+
+---
+
+## 坑 19：只数进程不看死活 —— 假活导致"脚本在跑但不工作"
+
+**现象**：进程还在（任务管理器能看到 pythonw），但 Trae 语音对话框打不开 / 不自动发送。
+
+**根因**：只看"进程在不在"不够。脚本可能因日志句柄失效、死锁等原因卡住，进程活着但不写心跳、不处理事件。v2 看门狗只数进程，无法发现这类假活。
+
+**结论**：
+1. `watchdog.py` v3 改为检查 `auto_send.log` 最后一条心跳时间戳：超过 45s（心跳间隔 10s 的 4 倍余量）无更新即判假死，强杀全部实例后重启。
+2. focus 日志是事件驱动（非周期心跳），改用多实例检测：实例数 >1 时清理到 1 个（顺带解决 Ctrl+Alt+Q 的 1409 热键占用）。
+3. 开机自启必须覆盖两个任务：`G9N9N_Watchdog`（看门狗，AtLogOn/HIGHEST）和 `G9N9N_RB_Boot`（Remote Buddy，AtLogOn/HIGHEST）。
