@@ -115,7 +115,7 @@ Trae 语音是**点击切换式**（Alt+V 点一下开始、再点一下停止�
 - **自适应等待**：`wait = clamp(2.5 + 按住秒数 × 0.35, 4, 45)`。固定 4s 覆盖不了长语音（实测 30% 会话按住 >30s，最长 190s），v7 按语音长度动态等待。
 - **幂等补发**：Trae 模式连发 3 次 Enter（间隔 2.5s）。Trae 空输入框按 Enter 不发送，所以第一次成功后补发无害；第一次发早了则后续补发兜底。
 - **非阻塞状态机**：补发排队按时间触发，期间若有新会话开始则清空队列，避免乱发。
-- **看门狗**：`scripts/watchdog.py` 每 120s 检查自动发送/切窗口热键脚本，掉线自动拉起；配合开机自启任务实现免维护。
+- **看门狗**：`scripts/watchdog.py` v3 每 120s 检查自动发送/切窗口热键脚本：掉线拉起，**假死强杀重启**（auto_send 日志超过 45s 无心跳即判假死），多实例自动清理到 1 个；配合开机自启任务实现免维护。看门狗自身必须由任务计划启动（`Start-ScheduledTask`），勿用普通 `pythonw` 直启。
 
 注意：
 - Trae 快捷键默认 Alt+V（设置→通用可改）；进程名 `Trae CN.exe`。
@@ -154,7 +154,7 @@ RB 内置的 `OpenWorkBuddy` 走进程启动，慢且可能弹 UAC。秒切正�
 - `references/pitfalls.md`：踩坑记录——每个坑的现象、根因、解法（**动手前必读**）
 - `references/troubleshooting.md`：故障排查速查表
 - `scripts/auto_send_voice.py`：自动发送脚本 v7（自适应等待 + 幂等补发 + 非阻塞状态机）
-- `scripts/watchdog.py`：进程看门狗（每 120s 自愈自动发送/切窗口热键脚本）
+- `scripts/watchdog.py`：健康看门狗 v3（每 120s 自愈自动发送/切窗口热键脚本，假死检测+多实例清理）
 - `scripts/focus_workbuddy.py`：Power 键秒切 WorkBuddy 的全局热键脚本（纯 ctypes）
 - `assets/config.example.json`：Remote Buddy 配置模板（实测最终按键布局，Power=秒切）
 - `assets/启动脚本/`：桌面启动/暂停/启用脚本模板（含秒切热键 + 提权重启 RB）
